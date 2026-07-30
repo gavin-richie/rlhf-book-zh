@@ -475,6 +475,47 @@ a.card:hover {
 .chapter-badge-item--source a {
   border-color: var(--border);
 }
+
+/* Client-side badges rendered inside <article class="prose"> by ChapterRunner */
+.prose .chapter-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.6rem;
+  margin: 0 0 1.2rem;
+  padding: 0;
+  font-size: 0.85rem;
+}
+.prose .chapter-badges a.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.3rem 0.7rem;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--fg-muted);
+  text-decoration: none;
+  font-size: 0.82rem;
+  line-height: 1.4;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.prose .chapter-badges a.badge:hover {
+  border-color: var(--accent);
+  color: var(--accent);
+  background: var(--accent-soft);
+}
+.prose .chapter-badges a.badge--lecture .badge__ico {
+  fill: #ff0000;
+}
+.prose .chapter-badges a.badge--nav .badge__dir {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+.prose .chapter-badges a.badge--stars img {
+  height: 20px;
+  vertical-align: middle;
+}
 .prose img + em,
 .prose img + p em {
   display: block;
