@@ -1,7 +1,9 @@
+import type { Locale } from "@/i18n/config";
+
 /**
  * Per-chapter metadata extracted from the upstream `book/chapters/<slug>.md`
  * frontmatter. Used by `ChapterHeaderBadges` to render the YouTube lecture
- * pill(s) and a "View on GitHub" pill at the top of each English chapter.
+ * pill(s) and a "View on GitHub" pill at the top of each chapter.
  *
  * Source: https://github.com/natolambert/rlhf-book
  */
@@ -20,10 +22,90 @@ export type ChapterMeta = {
 };
 
 export const REPO_BASE = "https://github.com/natolambert/rlhf-book";
+export const ZH_HANS_REPO = "https://github.com/ai-twinkle/rlhf-book-zh-tw";
+
+/** zh-Hans lecture labels keyed by (lectureIndex) → translated label text. */
+const ZH_HANS_LABELS: Record<string, Record<number, string>> = {
+  ch01: {
+    0: "讲次 0：预备知识",
+    1: "讲次 1：综述（第1–3章）",
+  },
+  ch02: {
+    0: "讲次 0：预备知识",
+    1: "讲次 1：综述（第1–3章）",
+  },
+  ch03: {
+    0: "讲次 0：预备知识",
+    1: "讲次 1：综述（第1–3章）",
+  },
+  ch04: {
+    2: "讲次 2：指令微调、奖励建模与拒绝采样（第4、5、9章）",
+  },
+  ch05: {
+    2: "讲次 2：指令微调、奖励建模与拒绝采样（第4、5、9章）",
+  },
+  ch06: {
+    3: "讲次 3：理解大模型强化学习的策略梯度算法",
+    4: "讲次 4：大模型强化学习算法实现",
+  },
+  ch07: {
+    5: "讲次 5：推理模型的崛起",
+  },
+  ch08: {
+    6: "讲次 6：直接偏好优化",
+  },
+  ch09: {
+    2: "讲次 2：指令微调、奖励建模与拒绝采样（第4、5、9章）",
+  },
+  ch10: {
+    8: '讲次 8：论"偏好"与偏好数据',
+  },
+  ch11: {
+    8: '讲次 8：论"偏好"与偏好数据',
+  },
+  ch12: {
+    7: "讲次 7：合成数据与现代后训练方法",
+  },
+};
+
+/**
+ * Extract the numeric lecture index from an English label like
+ * "Lecture 5: The Rise of Reasoning Models".
+ */
+function extractLectureIndex(label: string): number | null {
+  const m = label.match(/Lecture\s+(\d+)/i);
+  return m ? parseInt(m[1], 10) : null;
+}
+
+/**
+ * Return lecture labels localized for the given slug and locale.
+ * Falls back to the English labels when no translation is available.
+ */
+export function resolveLectures(slug: string, locale: Locale): LectureLink[] {
+  const meta = getChapterMeta(slug);
+  if (locale === "zh-Hans" || locale === "zh-CN") {
+    return meta.lectures.map((lec) => {
+      const idx = extractLectureIndex(lec.label);
+      const zhLabel =
+        idx !== null ? ZH_HANS_LABELS[slug]?.[idx] ?? lec.label : lec.label;
+      return { ...lec, label: zhLabel };
+    });
+  }
+  return meta.lectures;
+}
 
 /** Build the canonical "View Source" link for a given upstream filename. */
 export function repoSourceUrl(upstreamFile: string): string {
   return `${REPO_BASE}/blob/main/book/chapters/${upstreamFile}`;
+}
+
+/** Build the Chinese repo "View Source" link for a given slug and locale. */
+export function chineseSourceUrl(slug: string, locale: Locale): string {
+  let ext = "";
+  if (locale === "zh-Hans") ext = "zh-Hans";
+  else if (locale === "zh-CN") ext = "zh-CN";
+  else if (locale === "zh-TW") ext = "";
+  return `${ZH_HANS_REPO}/blob/master/src/content/chapters/${slug}.${ext}.md`;
 }
 
 /**

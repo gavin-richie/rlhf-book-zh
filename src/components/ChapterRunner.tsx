@@ -48,9 +48,10 @@ function loadStyle(href: string): void {
 
 /** Locales that have translated widget JS files alongside the original. */
 function widgetScriptFor(slug: string, locale: Locale): string {
-  return locale === "zh-CN"
-    ? `/assets/widgets/${slug}.zh-CN.js`
-    : `/assets/widgets/${slug}.js`;
+  if (locale === "zh-CN" || locale === "zh-Hans") {
+    return `/assets/widgets/${slug}.zh-CN.js`;
+  }
+  return `/assets/widgets/${slug}.js`;
 }
 
 /**

@@ -37,7 +37,7 @@ export function EnglishChapterContent({ slug, renderedHtml }: Props) {
       <div className="layout">
         <Toc dict={dict} />
         <main className="main">
-          <ChapterHeaderBadges slug={slug} />
+          <ChapterHeaderBadges slug={slug} locale="en" />
           <article
             id="content"
             className="prose"

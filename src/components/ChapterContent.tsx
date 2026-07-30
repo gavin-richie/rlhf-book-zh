@@ -63,7 +63,7 @@ export function ChapterContent({ slug, locale, dict, markdown }: Props) {
         <Toc dict={dict} />
         <main className="main">
           <div id="lab-banner" className="lab-banner" hidden />
-          <ChapterHeaderBadges slug={slug} />
+          <ChapterHeaderBadges slug={slug} locale={locale} />
           <article className="prose">
             <div id="content" />
           </article>
