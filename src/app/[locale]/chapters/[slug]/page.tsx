@@ -14,6 +14,8 @@ import type { Metadata } from "next";
 
 type Params = { locale: string; slug: string };
 
+export const dynamic = 'force-dynamic';
+
 export function generateStaticParams(): Params[] {
   return PREFIXED_LOCALES.flatMap((locale) =>
     ALL_SLUGS.map((slug) => ({ locale, slug })),

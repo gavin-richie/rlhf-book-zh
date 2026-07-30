@@ -55,7 +55,7 @@ export function Topbar({ current, prev, next, locale, dict, chapterSlug }: Props
           <span aria-hidden="true" />
         )}
         <LocaleSwitcher locale={locale} chapterSlug={chapterSlug ?? null} dict={dict} />
-        <GhStar locale={locale} />
+        <GhStar />
       </nav>
     </header>
   );

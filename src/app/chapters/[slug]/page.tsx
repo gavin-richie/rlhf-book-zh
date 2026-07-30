@@ -8,6 +8,8 @@ import { notFound } from "next/navigation";
 
 type Params = { slug: string };
 
+export const dynamic = 'force-dynamic';
+
 export function generateStaticParams(): Params[] {
   return ALL_SLUGS.map((slug) => ({ slug }));
 }

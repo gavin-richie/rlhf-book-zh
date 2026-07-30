@@ -53,6 +53,7 @@ export async function ChapterHeaderBadges({ slug }: Props) {
         </li>
         <li className="chapter-badge-item">
           <a href={githubBadgeUrl} target="_blank" rel="noopener">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
               src={githubBadgeUrl}
               alt="GitHub stars"
@@ -96,6 +97,7 @@ export async function ChapterHeaderBadges({ slug }: Props) {
             </a>
             {viewsBadgeUrl && (
               <a href={viewsBadgeUrl} target="_blank" rel="noopener" style={{ marginLeft: "4px" }}>
+                {/* eslint-disable-next-line @next/next/no-img-element */}
                 <img src={viewsBadgeUrl} alt={`${lec.label} views`} style={{ height: "20px", verticalAlign: "middle" }} />
               </a>
             )}
@@ -124,6 +126,7 @@ export async function ChapterHeaderBadges({ slug }: Props) {
       </li>
       <li className="chapter-badge-item">
         <a href={githubBadgeUrl} target="_blank" rel="noopener">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={githubBadgeUrl}
             alt="GitHub stars"
