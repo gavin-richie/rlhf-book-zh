@@ -35,6 +35,7 @@ export async function generateMetadata({
 }
 
 export const dynamicParams = false;
+export const dynamic = "force-dynamic";
 
 export default async function LocaleHome({
   params,

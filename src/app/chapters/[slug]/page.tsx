@@ -1,34 +1,20 @@
 import { ChapterContent } from "@/components/ChapterContent";
-import { ALL_SLUGS, chapterTitle, findChapter } from "@/lib/chapters";
+import { findChapter } from "@/lib/chapters";
 import { loadChapterMarkdown } from "@/lib/chapter-content";
 import { DEFAULT_LOCALE } from "@/i18n/config";
 import { getDictionary } from "@/i18n/get-dictionary";
-import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 
 type Params = { slug: string };
 
-export const dynamic = 'force-dynamic';
+export const dynamic = "force-dynamic";
+export const dynamicParams = true; // accept unknown slugs dynamically
 
-export function generateStaticParams(): Params[] {
-  return ALL_SLUGS.map((slug) => ({ slug }));
-}
-
-export async function generateMetadata({
-  params,
-}: {
-  params: Promise<Params>;
-}): Promise<Metadata> {
-  const { slug } = await params;
-  const chapter = findChapter(slug);
-  if (!chapter) return {};
-  const dict = getDictionary(DEFAULT_LOCALE);
-  const title = chapterTitle(chapter, DEFAULT_LOCALE);
-  return {
-    title: `${title.current} — ${dict.meta.siteName}`,
-    description: `${title.current} · ${dict.meta.siteName}`,
-  };
-}
+/**
+ * No generateStaticParams or generateMetadata — all chapter pages render
+ * on-demand so the build never loads more than one chapter's content at a
+ * time. This avoids the Windows build OOM.
+ */
 
 export default async function ChapterPage({
   params,
@@ -36,7 +22,8 @@ export default async function ChapterPage({
   params: Promise<Params>;
 }) {
   const { slug } = await params;
-  if (!findChapter(slug)) notFound();
+  const chapter = findChapter(slug);
+  if (!chapter) notFound();
 
   const dict = getDictionary(DEFAULT_LOCALE);
   const markdown = loadChapterMarkdown(slug, DEFAULT_LOCALE);
