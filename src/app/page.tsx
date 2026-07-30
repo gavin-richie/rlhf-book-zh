@@ -1,9 +1,8 @@
+import { HomeContent } from "@/components/HomeContent";
+import { DEFAULT_LOCALE } from "@/i18n/config";
+import { getDictionary } from "@/i18n/get-dictionary";
+
 export default function Home() {
-  return (
-    <main className="flex min-h-screen items-center justify-center">
-      <p className="text-muted-foreground">
-        Clone target not yet built. Run <code className="font-mono text-foreground">/clone-website</code> to start.
-      </p>
-    </main>
-  );
+  const dict = getDictionary(DEFAULT_LOCALE);
+  return <HomeContent locale={DEFAULT_LOCALE} dict={dict} />;
 }

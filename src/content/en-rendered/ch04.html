@@ -1,0 +1,151 @@
+<h1 id="instruction-fine-tuning">Instruction Fine-Tuning</h1>
+  <p>Early large pretrained language models were trained with a next-token prediction objective and, by default, did not come with an explicit interface for following instructions. Around the release of GPT-3 <span class="citation" data-cites="brown2020language"><a href="#ref-brown2020language" role="doc-biblioref">[1]</a></span>, prompting and in-context learning became a widely used way to adapt a single model to many tasks (though task-specific fine-tuning remained common), by showing examples in-context and asking the model to complete a similar task. A practical next step was instruction fine-tuning, which teaches the model to respond in an instruction-response format rather than just continuing text. For example, given the prompt “What is the capital of France?”, a base model might continue with “What is the capital of Germany? What is the capital of Italy?…” — simply extending the pattern of questions — while an instruction-tuned model would respond with “The capital of France is Paris.”</p>
+  <p>Instruction fine-tuning took off when two lines of work converged. First, NLP shifted from bespoke fine-tuning task setups to a unified “text-to-text” or instruction framing, which made it straightforward to standardize diverse datasets and train a single model across many tasks. Prominent examples of unifying the framework for tasks include <em>Exploring the Limits of Transfer Learning with a Unified Text-to-Text Transformer</em> (T5 models) <span class="citation" data-cites="raffel2020exploring"><a href="#ref-raffel2020exploring" role="doc-biblioref">[2]</a></span>, <em>Finetuned Language Models Are Zero-Shot Learners</em> (FLAN dataset) <span class="citation" data-cites="wei2021finetuned"><a href="#ref-wei2021finetuned" role="doc-biblioref">[3]</a></span>, <em>Multitask Prompted Training Enables Zero-Shot Task Generalization</em> (T0 models) <span class="citation" data-cites="sanh2021multitask"><a href="#ref-sanh2021multitask" role="doc-biblioref">[4]</a></span>, and <em>Cross-Task Generalization via Natural Language Crowdsourcing Instructions</em> (Natural Instructions dataset) <span class="citation" data-cites="mishra2021cross"><a href="#ref-mishra2021cross" role="doc-biblioref">[5]</a></span>. Second, scaling pretrained LMs and the rise of prompting/in-context learning showed that a single model could generalize across tasks, but that generalization becomes far more reliable when the model is explicitly trained on instruction-response examples. Together, these trends led to an era of fine-tuning pretrained language models on large collections of instructions—what is now commonly called instruction fine-tuning (IFT), or supervised fine-tuning (SFT), in which training general models became accessible to wider audiences.</p>
+  <p>Since its discovery, instruction fine-tuning, also called colloquially just <em>instruction tuning</em>, has matured and is standard practice across many language modeling pipelines. At its core, IFT is the simplest method for adapting language models to a desired task distribution. It serves as the foundation for RLHF by preparing the model for a format of instructions that is known as question-answering, and it is the first tool used by those attempting to apply modern techniques to new domains. Without a basic level of instruction-following abilities, most of the pipelines we discuss in this book—from preference data collection to online RLHF optimization—cannot be performed.</p>
+  <p>Instruction fine-tuning generally is covered extensively elsewhere and is supervised learning at its core, so this chapter focuses on the practical details that matter most for RLHF practitioners: how training data is formatted and structured. Decisions on data and formatting are directly leveraged in the later training stages to create a common language for the model to absorb post-training data.</p>
+  <h2 id="chat-templates-and-the-structure-of-instructions">Chat Templates and the Structure of Instructions</h2>
+  <p>The post-training process begins with defining a pattern to format user queries so that they are easily readable by a language model that processes information through a tokenizer. When using a pretrained language model, the prompting is quite simple. The model only knows a few tokens: a beginning-of-sequence token (e.g., <code>&lt;bos_token&gt;</code>), an end-of-sequence token (e.g., <code>&lt;eos_token&gt;</code>), and a padding token (to manage training on batches with empty components). This means, to prompt a base model, the user inputs a sequence of tokens for the model to continue from, such as:</p>
+  <pre class="text"><code>&lt;bos_token&gt; The capital of the United States is</code></pre>
+  <p>Then, the model would generate tokens until it runs out of its context window, or it generates the end-of-sequence token.</p>
+  <p>All post-training stages, from instruction tuning to RLHF and other methods, rely on this formatting to train the model. The tool that handles the structure of the interaction with the user is called the <strong>chat template</strong>.</p>
+  <p>An example which we will break down is below:</p>
+  <pre class="jinja"><code>{% if messages[0][&#39;role&#39;] == &#39;system&#39; %}
+    {# If the conversation begins with a system message, treat it as a special first turn.
+       We set an offset so the user/assistant alternation check lines up correctly. #}
+    {% set offset = 1 %}
+{% else %}
+    {# No system message: user should be the first non-empty turn. #}
+    {% set offset = 0 %}
+{% endif %}
+
+{# Emit the beginning-of-sequence token (model-specific). #}
+{{ bos_token }}
+
+{# Serialize each message into the model&#39;s chat-markup tokens. #}
+{% for message in messages %}
+    {# Enforce role alternation: (system), user, assistant, user, assistant, ...
+       The boolean expression compares &quot;is this a user message?&quot; against whether the
+       current index (plus offset) is expected to be user or assistant. #}
+    {% if (message[&#39;role&#39;] == &#39;user&#39;) != (loop.index0 % 2 == offset) %}
+        {{ raise_exception(&#39;Conversation roles must alternate user/assistant/user/assistant/...&#39;) }}
+    {% endif %}
+
+    {# Wrap each message with special tokens:
+       - &lt;|im_start|&gt;&lt;role&gt;\n
+       - message content (trimmed)
+       - &lt;|im_end|&gt;\n
+       This produces a single flat token sequence the LM can train on. #}
+    {{ &#39;&lt;|im_start|&gt;&#39; + message[&#39;role&#39;] + &#39;\n&#39; + message[&#39;content&#39;] | trim + &#39;&lt;|im_end|&gt;\n&#39; }}
+{% endfor %}
+
+{# Optionally append an &quot;assistant&quot; start tag with no content.
+   This cues generation to continue from the assistant role. #}
+{% if add_generation_prompt %}
+    {{ &#39;&lt;|im_start|&gt;assistant\n&#39; }}
+{% endif %}</code></pre>
+  <p>This is the raw code for transforming a list of dictionaries in Python containing messages and roles into tokens that a language model can predict from.</p>
+  <p>All information passed into models is assigned a role. The traditional three roles are <code>system</code>, <code>user</code>, and <code>assistant</code>.</p>
+  <p>The <code>system</code> tag is only used for the first message of the conversation; it holds instructions for the agent in text that will not be received from or exposed to the user. These <strong>system prompts</strong> are used to provide additional context to the models, such as the date and time, or to patch behaviors. As a fun example, models can be told things such as “You are a friendly chatbot who always responds in the style of a pirate.”</p>
+  <p>Next, the two other roles are straightforward: <strong>user</strong> holds the messages from the person using the AI, and <strong>assistant</strong> holds the responses from the model (that is, engaging as an AI assistant).</p>
+  <p>In order to translate all this information into tokens, we use the code listing above that we started with. The model has a series of <em>special tokens</em> that separate the various messages from each other. If we run the above code with the example query “How many helicopters can a human eat in one sitting?”, the token sequence passed into the model would look as follows:</p>
+  <pre class="text"><code>&lt;|im_start|&gt;system
+You are a friendly chatbot who always responds in the style of a pirate&lt;|im_end|&gt;
+&lt;|im_start|&gt;user
+How many helicopters can a human eat in one sitting?&lt;|im_end|&gt;
+&lt;|im_start|&gt;assistant</code></pre>
+  <p>Notice how the final tokens in the sequence are <code>&lt;|im_start|&gt;assistant</code>. This is how the model knows to continue generating tokens until it finally generates its end-of-sequence token, which in this case is <code>&lt;|im_end|&gt;</code>.</p>
+  <p>By packing all question-answer pair data (and downstream preference tuning data) into this format, modern language models follow it with perfect consistency. This is the language that instruction-tuned models use to exchange information with users and the models running on GPUs or other computing devices.</p>
+  <p>The behavior can be extended naively to multiple turns, as shown below:</p>
+  <pre class="text"><code>&lt;|im_start|&gt;system
+You are a friendly chatbot who always responds in the style of a pirate&lt;|im_end|&gt;
+&lt;|im_start|&gt;user
+How many helicopters can a human eat in one sitting?&lt;|im_end|&gt;
+&lt;|im_start|&gt;assistant
+Oh just 6.&lt;|im_end|&gt;
+&lt;|im_start|&gt;user
+Are you sure about that?&lt;|im_end|&gt;
+&lt;|im_start|&gt;assistant</code></pre>
+  <p>In the open ecosystem, the standard method for applying the chat template to a list of messages uses a Jinja snippet stored in the tokenizer configuration, as <code>apply_chat_template</code>.</p>
+  <p>The above chat template is a derivative of OpenAI’s Chat Markup Language (ChatML), which was an early attempt to standardize message formatting. Now, OpenAI and other model providers use a hierarchical system where the user can configure a system message, yet there are higher-level instructions that may or may not be revealed to the user <span class="citation" data-cites="wallace2024instruction"><a href="#ref-wallace2024instruction" role="doc-biblioref">[6]</a></span>.</p>
+  <p>Many other chat templates exist. Some other examples include Zephyr’s <span class="citation" data-cites="tunstall2023zephyr"><a href="#ref-tunstall2023zephyr" role="doc-biblioref">[7]</a></span>:</p>
+  <pre class="text"><code>&lt;|system|&gt;
+You are a friendly chatbot who always responds in the style of a pirate&lt;/s&gt;
+&lt;|user|&gt;
+How many helicopters can a human eat in one sitting?&lt;/s&gt;
+&lt;|assistant|&gt;</code></pre>
+  <p>Or Tülu’s:</p>
+  <pre class="text"><code>&lt;|user|&gt;
+How are you doing?
+&lt;|assistant|&gt;
+I&#39;m just a computer program, so I don&#39;t have feelings, but I&#39;m functioning as expected. How can I assist you today?&lt;|endoftext|&gt;</code></pre>
+  <p>Beyond this, many chat templates include formatting and other tokens for tasks such as tool-use.</p>
+  <h2 id="best-practices-for-instruction-tuning">Best Practices for Instruction Tuning</h2>
+  <p>Instruction tuning as the foundation of post-training and creating helpful language models is well-established. There are many ways to achieve successful instruction tuning. For example, efficient fine-tuning with quantization of some model parameters makes training very accessible <span class="citation" data-cites="dettmers2023qlora"><a href="#ref-dettmers2023qlora" role="doc-biblioref">[8]</a></span>. Also, in narrow domains such as chat alignment, i.e., without harder skills such as math or code, small, focused datasets can achieve strong performance <span class="citation" data-cites="zhou2023lima"><a href="#ref-zhou2023lima" role="doc-biblioref">[9]</a></span>.</p>
+  <p>Soon after the release of ChatGPT, human datasets with as few as 10K samples such as No Robots were state-of-the-art <span class="citation" data-cites="no_robots"><a href="#ref-no_robots" role="doc-biblioref">[10]</a></span>. Years later, large-scale synthetic datasets work best <span class="citation" data-cites="lambert2024t"><a href="#ref-lambert2024t" role="doc-biblioref">[11]</a></span> on most tasks.</p>
+  <p>A few principles remain:</p>
+  <ul>
+  <li>High-quality data is key to performance. The completions are what the model actually learns from (in many cases the prompts are not predicted over so the model does not learn to predict prompts).</li>
+  <li>Around 1M prompts can be used to create a model capable of excellent RLHF and post-training. Further scaling can still help, but returns diminish quickly.</li>
+  <li>The best prompts are those in a similar distribution to downstream tasks of interest.</li>
+  <li>If multiple stages of training are done after instruction tuning, the models can recover from some noise in the instruction-tuning data. Crafting the overall optimization is more important than fixating on each individual stage.</li>
+  </ul>
+  <h2 id="implementation-details">Implementation Details</h2>
+  <p>While the loss function is the same as that used in pretraining, there are a few key implementation details that differ from the setting used for pretraining. Many practices, such as deciding on the types of parallelism used to shard models across many GPUs, are the same as pretraining, but the total number of machines used is often lower (for the first technical change listed below):</p>
+  <ul>
+  <li><strong>Smaller batch sizes</strong>: Compared to pretraining, instruction tuning (and other post-training techniques such as preference fine-tuning) use substantially smaller batch sizes to optimize well on a narrower data distribution while preserving the model’s generalization from pretraining. For example, OLMo 2 uses a batch size of 1024 packed-rows for the 7B and 2048 for the 13B pretraining, where these models have a total context length of 4096 tokens, and each row in the batch is a combination of documents that fills the sequence length. For post-training, both these models only use a batch size of 256 <em>prompts</em> <span class="citation" data-cites="olmo20242"><a href="#ref-olmo20242" role="doc-biblioref">[12]</a></span>, without filling to the full sequence length (for far fewer non-masked tokens per batch). The smaller batch sizes mean that these training jobs cannot be sharded across as many devices as during pretraining – in practice, distributed training setups have minimum per-device batch sizes, so if you’re trying to retain a smaller global batch size for SFT you can use cumulatively fewer GPUs. In practice the batch size forcing a smaller concurrent GPU allotment per training job is not a limiting factor because the training token counts for SFT are much smaller than in pretraining, and training for multiple seeds is needed in post-training to obtain the best final performance.</li>
+  <li><strong>Prompt masking</strong>: When pretraining, every token in the batch is predicted autoregressively and the loss is then applied to them. For instruction tuning, the prompt tokens are masked out so the model isn’t learning to accurately predict user queries – just responses. The same applies to other post-training algorithms.</li>
+  <li><strong>Multi-turn masking</strong>: For multi-turn conversations, there are two common masking choices. (1) <em>Final-turn only</em>: only the tokens in the final assistant turn are included in the loss, while all earlier context (including earlier assistant turns) is masked. Long conversations can still be “unrolled” into multiple training samples: for a conversation of <span class="math inline">\(N\)</span> turns, each example predicts one assistant response while masking all prior context and excluding any future turns. (2) <em>Mask user turns only</em>: all user turns are masked, but <em>every</em> assistant turn is included in the loss. You can still unroll in this setting if you want more (shorter) training examples, but the key difference is that intermediate assistant replies are trained on directly.</li>
+  <li><strong>Same loss function as pretraining:</strong> Instruction tuning uses the same autoregressive loss function used in pretraining language models, but with substantially different data and masking (training only on full sequences, whereas pretraining documents can be split across batches), etc.</li>
+  <li><strong>Learning rate:</strong> SFT typically uses a learning rate one to two orders of magnitude smaller than pretraining to best manage the different optimization dynamics (smaller datasets, smaller batches, and a strong pretrained initialization all favor more conservative updates). For example, OLMo 2 uses a peak learning rate of <span class="math inline">\(3 \times 10^{-4}\)</span> for pretraining but <span class="math inline">\(1 \times 10^{-5}\)</span> for SFT <span class="citation" data-cites="olmo20242"><a href="#ref-olmo20242" role="doc-biblioref">[12]</a></span>. Olmo 3 uses a higher SFT learning rate of <span class="math inline">\(5\text{-}8 \times 10^{-5}\)</span> <span class="citation" data-cites="teamolmo2025olmo3"><a href="#ref-teamolmo2025olmo3" role="doc-biblioref">[13]</a></span>, in part because its training infrastructure uses sequence packing, which fits multiple examples into each training sequence and increases the effective batch size measured in useful tokens. Larger batches produce lower-variance gradient estimates, which in turn supports a higher learning rate without destabilizing training – a relationship known as the linear scaling rule. The learning rate is commonly warmed up over a small fraction of training steps before decaying linearly. In practice, teams often sweep over multiple learning rates and select the best checkpoint on a held-out evaluation suite <span class="citation" data-cites="teamolmo2025olmo3"><a href="#ref-teamolmo2025olmo3" role="doc-biblioref">[13]</a></span>.</li>
+  </ul>
+  <h2 id="suggested-experiments">Suggested Experiments</h2>
+  <p>The companion code repository includes a small SFT training script in <code>code/instruction_tuning/</code>. It is intended as a learning exercise to make the base-model-to-assistant transition concrete.</p>
+  <ol type="1">
+  <li><p><strong>Run the canonical SFT example and watch the base→assistant transition.</strong> Run:</p>
+  <div class="sourceCode" id="cb7"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb7-1"><a href="#cb7-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> code/</span>
+<span id="cb7-2"><a href="#cb7-2" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run python <span class="at">-m</span> instruction_tuning.train <span class="at">--config</span> instruction_tuning/configs/sft_olmo2_1b.yaml</span></code></pre></div>
+  <p>This trains <code>allenai/OLMo-2-0425-1B</code> (base) on <code>HuggingFaceH4/no_robots</code> and prints generations for a fixed prompt pool every 50 optimizer steps. At step 0 the base model rambles, repeats the prompt, and emits malformed role markers; after a few hundred steps the same prompts produce concise answers that terminate at <code>&lt;|endoftext|&gt;</code>. This is the sanity check for instruction tuning — the same loss function as pretraining, but applied to a chat template with prompt tokens masked.</p></li>
+  <li><p><strong>Sweep the learning rate.</strong> Copy <code>sft_olmo2_1b.yaml</code> and try <code>lr</code> values of <code>1e-6</code>, <code>5e-6</code>, and <code>5e-5</code> while holding everything else fixed. Inspect at which learning rate the model first answers and stops cleanly versus when it overfits and starts producing template-shaped slop. This is the practical version of the “one to two orders of magnitude below pretraining” guidance above.</p></li>
+  </ol>
+  <h1 class="unnumbered" id="bibliography">Bibliography</h1>
+  <div id="refs" class="references csl-bib-body" data-entry-spacing="0" role="list">
+  <div id="ref-brown2020language" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[1] </div><div class="csl-right-inline"><span class="nocase">T. Brown <em>et al.</em></span>, <span>“Language models are few-shot learners,”</span> <em>Advances in neural information processing systems</em>, vol. 33, pp. 1877–1901, 2020.</div>
+  </div>
+  <div id="ref-raffel2020exploring" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[2] </div><div class="csl-right-inline">C. Raffel <em>et al.</em>, <span>“Exploring the limits of transfer learning with a unified text-to-text transformer,”</span> <em>Journal of machine learning research</em>, vol. 21, no. 140, pp. 1–67, 2020.</div>
+  </div>
+  <div id="ref-wei2021finetuned" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[3] </div><div class="csl-right-inline">J. Wei <em>et al.</em>, <span>“Finetuned language models are zero-shot learners,”</span> in <em>International conference on learning representations</em>, 2022. Available: <a href="https://openreview.net/forum?id=gEZrGCozdqR">https://openreview.net/forum?id=gEZrGCozdqR</a></div>
+  </div>
+  <div id="ref-sanh2021multitask" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[4] </div><div class="csl-right-inline">V. Sanh <em>et al.</em>, <span>“Multitask prompted training enables zero-shot task generalization,”</span> in <em>International conference on learning representations</em>, 2022. Available: <a href="https://openreview.net/forum?id=9Vrb9D0WI4">https://openreview.net/forum?id=9Vrb9D0WI4</a></div>
+  </div>
+  <div id="ref-mishra2021cross" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[5] </div><div class="csl-right-inline">S. Mishra, D. Khashabi, C. Baral, and H. Hajishirzi, <span>“Cross-task generalization via natural language crowdsourcing instructions,”</span> in <em>Proceedings of the 60th annual meeting of the association for computational linguistics (volume 1: Long papers)</em>, Association for Computational Linguistics, May 2022, pp. 3470–3487. doi: <a href="https://doi.org/10.18653/v1/2022.acl-long.244">10.18653/v1/2022.acl-long.244</a>.</div>
+  </div>
+  <div id="ref-wallace2024instruction" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[6] </div><div class="csl-right-inline">E. Wallace, K. Xiao, R. Leike, L. Weng, J. Heidecke, and A. Beutel, <span>“The instruction hierarchy: Training llms to prioritize privileged instructions,”</span> <em>arXiv preprint arXiv:2404.13208</em>, 2024.</div>
+  </div>
+  <div id="ref-tunstall2023zephyr" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[7] </div><div class="csl-right-inline">L. Tunstall <em>et al.</em>, <span>“Zephyr: Direct distillation of <span>LM</span> alignment,”</span> in <em>First conference on language modeling</em>, 2024. Available: <a href="https://openreview.net/forum?id=aKkAwZB6JV">https://openreview.net/forum?id=aKkAwZB6JV</a></div>
+  </div>
+  <div id="ref-dettmers2023qlora" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[8] </div><div class="csl-right-inline">T. Dettmers, A. Pagnoni, A. Holtzman, and L. Zettlemoyer, <span>“Qlora: Efficient finetuning of quantized llms,”</span> <em>Advances in neural information processing systems</em>, vol. 36, pp. 10088–10115, 2023.</div>
+  </div>
+  <div id="ref-zhou2023lima" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[9] </div><div class="csl-right-inline"><span class="nocase">C. Zhou <em>et al.</em></span>, <span>“Lima: Less is more for alignment,”</span> <em>Advances in Neural Information Processing Systems</em>, vol. 36, pp. 55006–55021, 2023.</div>
+  </div>
+  <div id="ref-no_robots" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[10] </div><div class="csl-right-inline">N. Rajani, L. Tunstall, E. Beeching, N. Lambert, A. M. Rush, and T. Wolf, <span>“No robots,”</span> <em>Hugging Face repository</em>. <a href="https://huggingface.co/datasets/HuggingFaceH4/no_robots" class="uri">https://huggingface.co/datasets/HuggingFaceH4/no_robots</a>; Hugging Face, 2023.</div>
+  </div>
+  <div id="ref-lambert2024t" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[11] </div><div class="csl-right-inline"><span class="nocase">N. Lambert <em>et al.</em></span>, <span>“Tulu 3: Pushing frontiers in open language model post-training,”</span> <em>arXiv preprint arXiv:2411.15124</em>, 2024.</div>
+  </div>
+  <div id="ref-olmo20242" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[12] </div><div class="csl-right-inline"><span class="nocase">T. OLMo <em>et al.</em></span>, <span>“2 OLMo 2 furious,”</span> <em>arXiv preprint arXiv:2501.00656</em>, 2024.</div>
+  </div>
+  <div id="ref-teamolmo2025olmo3" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[13] </div><div class="csl-right-inline">T. Olmo <em>et al.</em>, <span>“Olmo 3.”</span> 2025. Available: <a href="https://arxiv.org/abs/2512.13961">https://arxiv.org/abs/2512.13961</a></div>
+  </div>
+  </div>

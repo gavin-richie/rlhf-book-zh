@@ -1,0 +1,518 @@
+<h1 id="synthetic-data-distillation">Synthetic Data &amp; Distillation</h1>
+  <p>Reinforcement learning from <em>human feedback</em> is deeply rooted in the idea of keeping a human influence on the models we are building. When the first models were trained successfully with RLHF, human data was <em>the only</em> viable way to improve the models in this way.</p>
+  <p>Humans were the only way to create high enough quality responses to questions for training. Humans were the only way to collect reliable and specific feedback data to train reward models.</p>
+  <p>As AI models got better, this assumption rapidly broke down. The possibility of synthetic data, which is far cheaper and easier to iterate on, enabled the proliferation of RLHF by lowering the price of experiments and research. This translated into RLHF being the early center of attention in the broader “post-training” approach to shaping models. This chapter provides a cursory overview of how and why synthetic data is replacing or expanding many pieces of the RLHF pipeline.</p>
+  <h2 id="the-roles-of-synthetic-data">The Roles of Synthetic Data</h2>
+  <p>One common criticism of synthetic data is <strong>model collapse</strong> – the idea that repeatedly training on a model’s own generations can progressively narrow the effective training distribution <span class="citation" data-cites="shumailov2024ai"><a href="#ref-shumailov2024ai" role="doc-biblioref">[1]</a></span>. As diversity drops, rare facts and styles are underrepresented, and small mistakes can be amplified across iterations, leading to worse generalization. In practice, these failures are most associated with self-training on unfiltered, repetitive, single-model outputs; mixing in real/human data, using diverse teachers, deduplication, and strong quality filters largely avoids the collapse regime. For today’s frontier training pipelines, evidence suggests synthetic data can, and should, be used at scale without the catastrophic regressions implied by the strongest versions of the collapse story <span class="citation" data-cites="gerstgrasser2024model"><a href="#ref-gerstgrasser2024model" role="doc-biblioref">[2]</a></span> <span class="citation" data-cites="feng2024beyond"><a href="#ref-feng2024beyond" role="doc-biblioref">[3]</a></span>.</p>
+  <p>The leading models <strong>need synthetic data</strong> to reach the best performance. Synthetic data in modern post-training encompasses many pieces of training – language models are used to generate new training prompts from seed examples <span class="citation" data-cites="wang2022self"><a href="#ref-wang2022self" role="doc-biblioref">[4]</a></span>, modify existing prompts, generate completions to prompts <span class="citation" data-cites="numina_math_7b"><a href="#ref-numina_math_7b" role="doc-biblioref">[5]</a></span>, provide AI feedback to create preference data <span class="citation" data-cites="cui2023ultrafeedback"><a href="#ref-cui2023ultrafeedback" role="doc-biblioref">[6]</a></span>, filter completions <span class="citation" data-cites="li2024superfiltering"><a href="#ref-li2024superfiltering" role="doc-biblioref">[7]</a></span>, and much more. Synthetic data is key to post-training.</p>
+  <p>The ability for synthetic data to be impactful to this extent emerged with GPT-4 class models. With early language models, such as Llama 2 and GPT-3.5-Turbo, the models were not reliable enough in generating or supervising data pipelines. Within 1-2 years, language models were far superior to humans for generating answers. In the transition from GPT-3.5 to GPT-4 class models, the ability for models to perform LLM-as-a-judge tasks also emerged. GPT-4 or better models are far more robust and consistent in generating feedback or scores with respect to a piece of content.</p>
+  <p>Through the years since ChatGPT’s release at the end of 2022, we’ve seen numerous, impactful synthetic datasets. These include UltraFeedback <span class="citation" data-cites="cui2023ultrafeedback"><a href="#ref-cui2023ultrafeedback" role="doc-biblioref">[6]</a></span>, the first prominent synthetic preference dataset that kickstarted the DPO revolution; Stanford Alpaca, one of the first chat-style fine-tuning datasets, in 2023; skill-focused (e.g. math, code, instruction-following) synthetic datasets in Tülu 3 <span class="citation" data-cites="lambert2024t"><a href="#ref-lambert2024t" role="doc-biblioref">[8]</a></span>; and OpenThoughts 3 and many other synthetic reasoning datasets in 2025 for training thinking models <span class="citation" data-cites="guha2025openthoughts"><a href="#ref-guha2025openthoughts" role="doc-biblioref">[9]</a></span>. Most of the canonical references for getting started with industry-grade post-training today involve datasets like Tülu 3 or OpenThoughts 3 above, where quickstart guides often start with smaller, simpler datasets like Alpaca due to far faster training.</p>
+  <p>A large change is also related to dataset size, where fine-tuning datasets have grown in the number of prompts, where Alpaca is 52K, OpenThoughts and Tülu 3 are 1M+ samples, and in the length of responses. Longer responses and more prompts result in the Alpaca dataset being on the order of 10M training tokens, where Tülu is 50X larger at about 500M, and OpenThoughts 3 is bigger still, on the order of 10B tokens.</p>
+  <p>Throughout this transition, synthetic data has not replaced human data uniformly across the pipeline. For <strong>instruction data (SFT)</strong>, synthetic generation has largely won – distillation from stronger models now produces higher quality completions than most human writers can provide at scale (with some exceptions in the hardest frontier reasoning problems). For <strong>preference data in RLHF</strong>, the picture is more mixed: academic work shows synthetic preference data performs comparably, yet frontier labs still treat human preference data as a competitive moat. For <strong>evaluation</strong>, the split takes a different flavor: LLM-as-a-judge scales the <em>scoring</em> of model outputs cost-effectively, but the underlying benchmarks and ground-truth labels still require human creation. The pattern is that synthetic data dominates where models exceed human reliability, while humans remain essential at capability frontiers, for establishing ground truth, and for guiding training.</p>
+  <h2 id="distillation-with-synthetic-data">Distillation with Synthetic Data</h2>
+  <p>The term distillation has been the most powerful form of discussion around the role of synthetic data in language models. Distillation as a term comes from a technical definition of teacher-student Knowledge Distillation (KD) from the deep learning literature <span class="citation" data-cites="hinton2015distilling"><a href="#ref-hinton2015distilling" role="doc-biblioref">[10]</a></span>.</p>
+  <figure id="fig:knowledge-distillation">
+  <img src="/assets/en-figures/knowledge_distillation_tikz.png" data-dark-src="/assets/en-figures/knowledge_distillation_tikz-dark.png" alt="Figure 1: Traditional knowledge distillation trains a smaller student model to match the soft probability distribution of a larger teacher model using KL divergence loss. Both models process the same input simultaneously, and temperature scaling (\tau &gt; 1) softens the distributions to reveal more information about class relationships." />
+  <figcaption aria-hidden="true">Figure 1: Traditional knowledge distillation trains a smaller student model to match the soft probability distribution of a larger teacher model using KL divergence loss. Both models process the same input simultaneously, and temperature scaling (<span class="math inline">\(\tau &gt; 1\)</span>) softens the distributions to reveal more information about class relationships.</figcaption>
+  </figure>
+  <p>Distillation colloquially refers to using the outputs from a stronger model to train a smaller model.</p>
+  <p><img src="/assets/en-figures/synthetic_data_distillation_tikz.png" id="fig:synthetic-data-generation" data-dark-src="/assets/en-figures/synthetic_data_distillation_tikz-dark.png" alt="Synthetic data generation in LLM post-training: prompts are passed through a strong model to generate completions, which are paired to create a training dataset. This dataset is then used to fine-tune smaller models via standard supervised learning. More complex pipelines may involve multiple models editing completions, generating preference pairs, or filtering for quality." /> In post-training, this general notion of distillation takes two common forms:</p>
+  <ol type="1">
+  <li>As a data engine to use across wide swaths of the post-training process: Completions for instructions, preference data (or Constitutional AI), or verification for RL.</li>
+  <li>To transfer specific skills from a stronger model to a weaker model, which is often done for specific skills such as mathematical reasoning or coding.</li>
+  </ol>
+  <p>The first strategy has grown in popularity as language models evolved to be more reliable than humans at writing answers to a variety of tasks. GPT-4 class models expanded the scope of this to use distillation of stronger models for complex tasks such as math and code (as mentioned above). Here, distillation motivates having a model suite where often a laboratory will train a large internal model, such as Claude Opus or Gemini Ultra, which is not released publicly and just used internally to make stronger models. With open models, common practice is to distill training data from closed API models into smaller, openly available weights <span class="citation" data-cites="tunstall2023zephyr"><a href="#ref-tunstall2023zephyr" role="doc-biblioref">[11]</a></span>. Within this, curating high-quality prompts and filtering responses from the teacher model is crucial to maximize performance.</p>
+  <p>Transferring specific skills into smaller language models uses the same principles of distillation – get the best data possible for training. Here, many papers have studied using limited datasets from stronger models to improve alignment <span class="citation" data-cites="zhou2023lima"><a href="#ref-zhou2023lima" role="doc-biblioref">[12]</a></span>, mathematical reasoning <span class="citation" data-cites="shridhar2023distilling"><a href="#ref-shridhar2023distilling" role="doc-biblioref">[13]</a></span> <span class="citation" data-cites="hsieh2023distilling"><a href="#ref-hsieh2023distilling" role="doc-biblioref">[14]</a></span>, and test-time scaling <span class="citation" data-cites="muennighoff2025s1"><a href="#ref-muennighoff2025s1" role="doc-biblioref">[15]</a></span>.</p>
+  <p>The synthetic-data methods in the rest of this chapter are all ways of crafting data recipes that use language-model outputs directly inside training pipelines.</p>
+  <h2 id="the-path-to-on-policy-teacher-student-distillation">The Path to On-Policy, Teacher-Student Distillation</h2>
+  <p>While distillation generally has become a standard approach for post-training language models, a resurgence of interest in the specific sub-area of teacher-student knowledge distillation has accompanied the shift of post-training recipes towards reasoning and agentic models. Examples of leading models trained with new forms of knowledge distillation include Alibaba’s Qwen3 <span class="citation" data-cites="yang2025qwen3"><a href="#ref-yang2025qwen3" role="doc-biblioref">[16]</a></span>, Xiaomi’s MiMo-V2-Flash <span class="citation" data-cites="mimo2025flash"><a href="#ref-mimo2025flash" role="doc-biblioref">[17]</a></span>, Zhipu AI’s GLM-5 <span class="citation" data-cites="glm5team2026glm5"><a href="#ref-glm5team2026glm5" role="doc-biblioref">[18]</a></span>, and DeepSeek-V4-Pro <span class="citation" data-cites="deepseekai2026deepseekv4"><a href="#ref-deepseekai2026deepseekv4" role="doc-biblioref">[19]</a></span>.</p>
+  <p>Distillation belongs in this chapter because many modern uses of synthetic data in post-training are, in practice, distillation-inspired pipelines: a stronger model produces labels, completions, logits, critiques, or other supervision, and a student model is trained on that signal. At the same time, the technical literature on distillation is growing into its own set of post-training methods, especially as on-policy and self-distillation recipes become more common. For now, we cover it here as part of the synthetic-data toolkit, but future versions of this book may warrant a dedicated chapter on distillation as a training tool alongside instruction fine-tuning, reinforcement learning, etc.</p>
+  <h3 id="adapting-knowledge-distillation-for-lms">Adapting Knowledge-Distillation for LMs</h3>
+  <p>The original literature introduced knowledge distillation specifically as a way to train a <em>student</em> model from an already trained, stronger, and/or bigger <em>teacher</em> network <span class="citation" data-cites="hinton2015distilling"><a href="#ref-hinton2015distilling" role="doc-biblioref">[10]</a></span>. KD is known as a technique that uses <em>soft</em> training labels, as opposed to the one-hot labels used in standard objectives like next-token prediction with cross-entropy loss. The objectives over soft labels look at the distribution over all possible next tokens or predictions, rather than just whether or not the single predicted token was correct, and train the student distribution to match the teacher distribution.</p>
+  <p>KD generally can be applied to any deep learning problem, e.g. predicting a single class of an input. In order to apply it specifically to the autoregressive style of language models, the loss can be decomposed to make a per-token distribution-matching loss. In 2016, Kim &amp; Rush applied KD to have a student model learn from <em>sequences</em> generated by a teacher model <span class="citation" data-cites="kim-rush-2016-sequence"><a href="#ref-kim-rush-2016-sequence" role="doc-biblioref">[20]</a></span>.</p>
+  <p>Let <span class="math inline">\(s\)</span> be the source sentence or prompt, <span class="math inline">\(u = (u_1,\ldots,u_J)\)</span> be a complete output sequence from the teacher model, <span class="math inline">\(\mathcal{V}\)</span> be the output vocabulary (possible tokens in the tokenizer), <span class="math inline">\(q\)</span> be the teacher distribution over next-tokens, and <span class="math inline">\(p\)</span> be the student distribution. We use <span class="math inline">\(u\)</span> here as a neutral symbol for a complete teacher output sequence, reserving <span class="math inline">\(a\)</span> for the student-sampled completion/action sequence in the on-policy/RL notation below. Note that their paper calls this word-level distillation, but for modern language models this is best read as per-token distribution matching over the tokenizer vocabulary, since the paper predates modern sub-word tokenizers:</p>
+  <p><span id="eq:word_kd"><span class="math display">\[
+  \mathcal{L}_{\mathrm{WORD-KD}}
+  = -\sum_{j=1}^{J}\sum_{k=1}^{|\mathcal{V}|}
+  q(u_j = k \mid s, u_{&lt;j})\log p(u_j = k \mid s, u_{&lt;j}).
+  \qquad{(1)}\]</span></span></p>
+  <p>WORD-KD is an application of the classic, Hinton inspired teacher-student knowledge distillation to a language model. This would generally be done over a static piece of text already in the training corpus.</p>
+  <p>This has the ordinary cross-entropy form <span class="math inline">\(-\sum_z q(z)\log p(z)\)</span>. At each position <span class="math inline">\(j\)</span>, the teacher distribution <span class="math inline">\(q\)</span> assigns probability to every possible next token <span class="math inline">\(k \in \mathcal{V}\)</span>, and the student is penalized when its distribution <span class="math inline">\(p\)</span> puts low probability on tokens the teacher considers likely.</p>
+  <p>Sequence-level distillation instead treats <span class="math inline">\(\mathcal{U}\)</span> as the space of possible output sequences and matches the student to the teacher distribution over full sequences. Because the sum over all complete sequences <span class="math inline">\(u \in \mathcal{U}\)</span> is intractable, requiring summing over an exponential number of potential sequences, Kim &amp; Rush approximate the teacher distribution over sequences with a point mass on a single high-probability teacher output <span class="math inline">\(\hat{u}\)</span>. Here <span class="math inline">\(\hat{u}\)</span> is a sequence produced by beam search with the teacher model, so <span class="math inline">\(\hat{u} = \mathrm{BeamSearch}_q(s) \approx \arg\max_{u \in \mathcal{U}} q(u \mid s)\)</span>:</p>
+  <p><span id="eq:sequence_kd"><span class="math display">\[
+  \begin{aligned}
+  \mathcal{L}_{\mathrm{SEQ-KD}}(s)
+  = -\sum_{u \in \mathcal{U}} q(u \mid s)\log p(u \mid s)
+  \approx -\log p(\hat{u} \mid s) \\
+  = -\sum_{j=1}^{|\hat{u}|}\log p(\hat{u}_j \mid s, \hat{u}_{&lt;j}).
+  \end{aligned}
+  \qquad{(2)}\]</span></span></p>
+  <p>SEQ-KD takes a step towards modern methods, where the teacher model is generating tokens as signal for the student. This is a core step to unlock future styles of on-policy distillation we will see, and is needed to make the computation over all possible sequences tractable. As we transition to the popular variants of KD with modern models, we’ll refer to this style of training as <em>offline</em> KD – as in the generations for training the student model are generated a priori.</p>
+  <p>Before proceeding, two connections are useful.</p>
+  <p>First, there was a series of popular models trained with offline KD, such as the classifiers DistilBERT <span class="citation" data-cites="sanh2019distilbert"><a href="#ref-sanh2019distilbert" role="doc-biblioref">[21]</a></span> and TinyBERT <span class="citation" data-cites="jiao2020tinybert"><a href="#ref-jiao2020tinybert" role="doc-biblioref">[22]</a></span>, which combined other improvements in language models with offline distillation (notably, not <em>sequence</em> distillation because these encoder models were not distilled for multi-token autoregressive prediction).</p>
+  <p>Second, we can make the connection to the thorough coverage of Kullback-Leibler (KL) divergence in Chapter 15, because the cross-entropy objective used above is closely related to KL divergence. For a teacher distribution <span class="math inline">\(q\)</span> and student distribution <span class="math inline">\(p\)</span>, cross-entropy is defined as</p>
+  <p><span id="eq:kd_cross_entropy"><span class="math display">\[
+  H(q,p) = -\sum_z q(z)\log p(z).
+  \qquad{(3)}\]</span></span></p>
+  <p>This has the same form as eq. <a href="#eq:word_kd">1</a> and the first term of eq. <a href="#eq:sequence_kd">2</a>. Cross-entropy also can be decomposed into the entropy of the teacher distribution and a KL divergence:</p>
+  <p><span id="eq:kd_forward_kl"><span class="math display">\[
+  \begin{aligned}
+  H(q,p)
+  &amp;= H(q) + D_{\mathrm{KL}}(q\|p) \\
+  &amp;= -\sum_z q(z)\log q(z)
+  + \sum_z q(z)\log\frac{q(z)}{p(z)}.
+  \end{aligned}
+  \qquad{(4)}\]</span></span></p>
+  <p>The first term, <span class="math inline">\(H(q)\)</span>, only depends on the teacher. Thus, when the teacher is fixed and the source of training data, minimizing cross-entropy is equivalent to minimizing the forward KL, <span class="math inline">\(D_{\mathrm{KL}}(q\|p)\)</span>, from teacher to student. This is the KL direction used by offline KD and SFT-like training.</p>
+  <h3 id="from-offline-to-on-policy-distillation">From Offline to On-Policy Distillation</h3>
+  <p>These <em>offline</em> KD algorithms had a few limitations that motivated on-policy variants. The offline nature of the learning meant that the student models could suffer from a distribution mismatch between the teacher model and sequences generated by the student at inference time. For example, the forward KL objective can push student models to overestimate low-probability regions of the teacher distribution. Together, these issues were an opening for <em>on-policy</em> distillation (OPD).</p>
+  <p>This train-test gap is known as <strong>exposure bias</strong> <span class="citation" data-cites="arora-etal-2022-exposure"><a href="#ref-arora-etal-2022-exposure" role="doc-biblioref">[23]</a></span> <span class="citation" data-cites="song2026surveyonpolicydistillationlarge"><a href="#ref-song2026surveyonpolicydistillationlarge" role="doc-biblioref">[24]</a></span>. Offline KD samples teacher trajectories <span class="math inline">\(u \sim \pi_T(\cdot \mid s)\)</span> and minimizes the per-token KL on the resulting prefixes,</p>
+  <p><span id="eq:exposure_train"><span class="math display">\[
+  \mathcal{L}_{\mathrm{KD}}(\theta)
+  = \mathbb{E}_{s \sim \mathcal{D},\, u \sim \pi_T(\cdot \mid s)}
+  \sum_t D_{\mathrm{KL}}\!\left(
+  \pi_T(\cdot \mid s, u_{&lt;t})
+  \;\|\;
+  \pi_\theta(\cdot \mid s, u_{&lt;t})
+  \right).
+  \qquad{(5)}\]</span></span></p>
+  <p>At inference the student instead rolls out under its own policy, so the quantity that actually matters is the expected task loss along <em>its own</em> trajectories,</p>
+  <p><span id="eq:exposure_test"><span class="math display">\[
+  \mathcal{L}_{\mathrm{eval}}(\theta)
+  = \mathbb{E}_{s \sim \mathcal{D}_{\mathrm{test}},\, a \sim \pi_\theta(\cdot \mid s)}
+  \ell_{\mathrm{task}}(s, a)
+  \qquad{(6)}\]</span></span></p>
+  <p>Here, <span class="math inline">\(\ell_{\mathrm{task}}(s, a)\)</span> denotes any downstream task loss for the completed student response, such as answer incorrectness, failed test cases, or a judge/rubric loss. Exposure bias is the direct consequence of the inequality <span class="math inline">\(\pi_T(\cdot \mid s) \neq \pi_\theta(\cdot \mid s)\)</span>: the prefixes <span class="math inline">\((s, u_{&lt;t})\)</span> visited during training and the prefixes <span class="math inline">\((s, a_{&lt;t})\)</span> visited at test time are drawn from different state-visitation distributions, so the student is supervised on a set of states distinct from those it acts on.</p>
+  <p>The core shift to on-policy distillation is the idea that we can tweak the optimization by sampling from the student model and measuring its distance to the teacher distribution, rather than sampling from the teacher model. MiniLLM noted the need to shift to a reverse KL optimization (we explain intuitively why this target can be better in Chapter 15) and proposed using KD loss functions within an online policy-gradient RL framework <span class="citation" data-cites="gu2024minillm"><a href="#ref-gu2024minillm" role="doc-biblioref">[25]</a></span>. Other concurrent work <span class="citation" data-cites="agarwal2024policy"><a href="#ref-agarwal2024policy" role="doc-biblioref">[26]</a></span> showed the promise of on-policy KD and connected the iterative process of generating from the student and grading with a teacher to imitation-learning work from the RL literature. To make the connection, one such imitation-learning algorithm, DAgger, iteratively trains an agent that acts in the world with its learned policy and is given feedback from an oracle policy on what action it should have taken, which can then be used to update its policy <span class="citation" data-cites="ross2011reduction"><a href="#ref-ross2011reduction" role="doc-biblioref">[27]</a></span>.</p>
+  <p>The cost of this gap can be quantified through the supervised imitation-learning bound that motivates DAgger. In the original discrete-action setting, suppose the learned policy matches the teacher within an expected per-step action error <span class="math inline">\(\epsilon\)</span> on the teacher-induced training distribution, where <span class="math inline">\(\mathbb{I}[\cdot]\)</span> is an indicator that returns 1 when its condition is true and 0 otherwise,</p>
+  <p><span id="eq:dagger_perstep"><span class="math display">\[
+  \mathbb{E}_{s_t \sim d_{\pi_T}}\!\left[
+  \mathbb{I}\!\left(\pi_\theta(s_t) \neq \pi_T(s_t)\right)
+  \right] \leq \epsilon.
+  \qquad{(7)}\]</span></span></p>
+  <p>The supervised imitation-learning analysis <span class="citation" data-cites="ross2011reduction"><a href="#ref-ross2011reduction" role="doc-biblioref">[27]</a></span> shows that the expected loss accumulated along a length-<span class="math inline">\(L\)</span> trajectory sampled from the student can scale quadratically in <span class="math inline">\(L\)</span> <span class="citation" data-cites="song2026surveyonpolicydistillationlarge"><a href="#ref-song2026surveyonpolicydistillationlarge" role="doc-biblioref">[24]</a></span>:</p>
+  <p><span id="eq:dagger_trajectory"><span class="math display">\[
+  \mathbb{E}_{a \sim \pi_\theta(\cdot \mid s)}\!\left[\sum_{t=1}^{L} \ell\!\left(s, a_{&lt;t}\right)\right] \leq O(\epsilon L^2).
+  \qquad{(8)}\]</span></span></p>
+  <p>For LLMs, this discrete-action bound should be read as an analogy rather than a theoretical guarantee. In practice, LLMs predict full next-token distributions over long horizons, so the 0-1 action-disagreement assumption in eq. <a href="#eq:dagger_perstep">7</a> does not apply cleanly. Prompts or prefixes map naturally to states and sampled tokens map to actions, but token-level distillation is usually measured with distributional losses such as KL or cross-entropy, so the classic DAgger math does not transfer exactly.</p>
+  <p>This kind of <span class="math inline">\(O(\epsilon L^2)\)</span> compounding is especially pronounced for modern LLMs, which routinely generate sequences spanning thousands of tokens. A single suboptimal token shifts the prefix slightly out-of-distribution, and the model, having never seen this perturbed prefix, is more likely to err again, leading to degraded or hallucinatory text. On-policy distillation addresses this by <em>iteratively</em> sampling completions from the current student and supervising them with the teacher at the visited states. The student confronts its own mistakes, receives teacher feedback on the specific out-of-distribution states it visits, and learns recovery behaviors. Under DAgger’s interactive imitation-learning analysis, this iterative procedure can reduce the compounding from <span class="math inline">\(O(\epsilon L^2)\)</span> to <span class="math inline">\(O(\epsilon L)\)</span> <span class="citation" data-cites="ross2011reduction"><a href="#ref-ross2011reduction" role="doc-biblioref">[27]</a></span>. For LLMs, this explains the motivation behind OPD: the exact bounds may not carry over cleanly to every token-level distillation setup, but the practical success of on-policy methods supports the underlying intuition.</p>
+  <p>For on-policy distillation, let <span class="math inline">\(s\)</span> be a prompt, <span class="math inline">\(a = (a_1,\ldots,a_L)\)</span> be a completion sampled from the current student policy <span class="math inline">\(\pi_\theta(\cdot \mid s)\)</span>, and let <span class="math inline">\(s_t = (s, a_{&lt;t})\)</span> be the token-level state at step <span class="math inline">\(t\)</span>. The teacher policy <span class="math inline">\(\pi_T\)</span> is fixed, so the objective compares the student’s next-token distribution to the teacher’s distribution on states induced by the student. Because the expectation samples from <span class="math inline">\(\pi_\theta\)</span> and the student distribution is on the left side of <span class="math inline">\(D_{\mathrm{KL}}(\pi_\theta \| \pi_T)\)</span>, this is a reverse-KL objective:</p>
+  <p><span id="eq:opd_reverse_kl"><span class="math display">\[
+  \mathcal{L}_{\mathrm{OPD}}(\theta)
+  = \mathbb{E}_{s, a \sim \pi_\theta(\cdot \mid s)}
+  \sum_t D_{\mathrm{KL}}\left(\pi_\theta(\cdot \mid s_t) \;\|\; \pi_T(\cdot \mid s_t)\right).
+  \qquad{(9)}\]</span></span></p>
+  <p>Here, we have shifted to the expectation notation, as used extensively in Chapter 6, which covers the fundamental RL policy-gradient algorithms, as the optimization is solved by sampling trajectories and numerically estimating the gradient. This shift to the sampling framework acts as a natural transition to modern LLM training infrastructure with RL, which is designed to rapidly alternate between generating tokens from the current policy being trained and taking learning updates.</p>
+  <p>In fact, recent implementations of OPD take this integration of KD with RL a step further, where the KD distance is taken directly as a reward signal within the RL optimization. A canonical implementation is to substitute the negative per-token contribution to the reverse KL distance as the advantage within an RL algorithm <span class="citation" data-cites="lu2025onpolicy"><a href="#ref-lu2025onpolicy" role="doc-biblioref">[28]</a></span>. For a sampled token <span class="math inline">\(a_t\)</span> at state <span class="math inline">\(s_t\)</span>, the token-level log-probability gap can be written as an advantage-like signal:</p>
+  <p><span id="eq:opd_kl_advantage"><span class="math display">\[
+  A_t^{\mathrm{OPD}}
+  = \log \pi_T(a_t \mid s_t) - \log \pi_\theta(a_t \mid s_t).
+  \qquad{(10)}\]</span></span></p>
+  <p>Using the negative per-token KL contribution turns minimization into a maximization signal: sampled tokens the teacher rates above the student receive positive advantage, and tokens the teacher rates below the student receive negative advantage. The teacher log-prob gap acts like dense token-level feedback, providing potentially more useful learning feedback than the sparse verifiable rewards or reward model outputs.</p>
+  <h3 id="modern-opd-variants">Modern OPD Variants</h3>
+  <p>This setup can even be expanded further, where multiple teacher models are used to teach one final model or additional information can be inserted into a generation to help a model identify a mistake. To begin, we will cover how to integrate multiple teachers into a single training run. These teachers can be specific specialist models, e.g. for a domain such as math or code, or a previous, intermediate training checkpoint. For each teacher, a contribution weight can be chosen per prompt or task type in the training batch, in order to create Multi-Teacher On-Policy Distillation (MOPD) <span class="citation" data-cites="mimo2025flash"><a href="#ref-mimo2025flash" role="doc-biblioref">[17]</a></span>. For multiple teachers, let <span class="math inline">\(\pi_{T_k}\)</span> be teacher <span class="math inline">\(k\)</span> and let <span class="math inline">\(w_k(s)\)</span> be its prompt-dependent mixture weight (with <span class="math inline">\(\sum_k w_k(s) = 1\)</span>) within the reverse KL loss:</p>
+  <p><span id="eq:mopd_objective"><span class="math display">\[
+  \mathcal{L}_{\mathrm{MOPD}}(\theta)
+  = \mathbb{E}_{s, a \sim \pi_\theta(\cdot \mid s)}
+  \sum_t \sum_k w_k(s) D_{\mathrm{KL}}\left(\pi_\theta(\cdot \mid s_t) \;\|\; \pi_{T_k}(\cdot \mid s_t)\right).
+  \qquad{(11)}\]</span></span></p>
+  <p>In large-scale post-training, this can enable further scaling of recipes across growing organizations. Multiple groups can work on high-quality expert models, which can serve as teacher models down the line for the final student model, as done for <span class="citation" data-cites="deepseekai2026deepseekv4"><a href="#ref-deepseekai2026deepseekv4" role="doc-biblioref">[19]</a></span> and <span class="citation" data-cites="mimo2025flash"><a href="#ref-mimo2025flash" role="doc-biblioref">[17]</a></span>.</p>
+  <p>There are many ways to combine OPD with other areas investigated in this book, such as using the reverse KL as an advantage in addition to other forms of advantage computation, such as GRPO’s group-level normalization, which enables more complex reward shaping. KD methods are unusual among post-training methods because they often require the student and teacher to share a tokenizer, since the supervision can be per-token feedback from another LLM.</p>
+  <p>Extended approaches, such as On-Policy Self-Distillation (OPSD), have a language model verify a completion either itself or with external tools to act as a teacher with privileged information, so it can improve its own performance without an explicitly stronger teacher <span class="citation" data-cites="zhao2026selfdistilled"><a href="#ref-zhao2026selfdistilled" role="doc-biblioref">[29]</a></span> (an overview of OPSD training is shown in fig. <a href="#fig:sdpo">3</a>). For example, Cursor used self-distillation in the form of targeted textual feedback on RL trajectories to train its Composer 2.5 coding model <span class="citation" data-cites="cursor2026composer25"><a href="#ref-cursor2026composer25" role="doc-biblioref">[30]</a></span>, finetuned from Kimi K2.5. What follows is a simplified intuition, as in practice the setup below is combined with other loss functions such as code correctness. In this setup, Cursor has the model review RL trajectories with a judgement prompt that has a list of common bugs. When encountering a bug, the judgement model will modify the generated sequence within RL – inserting a hint for the model to learn from in the future – and then proceed with the distillation loss. This entails a loop of first generating a completion with standard language model generation in RL, then running the judge model and optionally inserting a hint token, and finally generating the logprobs for the new completion to deploy the knowledge distillation loss. The hint in the token-space for the model is enough to help the model correct its own outputs, even when improving at the absolute frontier of performance (there’s meaningful ongoing work on how to best structure and use these hints, often referred to as <em>privileged information</em> <span class="citation" data-cites="penaloza2026privileged"><a href="#ref-penaloza2026privileged" role="doc-biblioref">[31]</a></span>).</p>
+  <p>This leaves on-policy distillation as a core post-training method, useful for combining multiple skills into one general model or pushing the frontier in a specialized deployment.</p>
+  <figure id="fig:distillation-directionality">
+  <img src="/assets/en-figures/distillation_directionality_tikz.png" data-dark-src="/assets/en-figures/distillation_directionality_tikz-dark.png" alt="Figure 2: Three distillation regimes, compared by where the rollout comes from and how supervision flows. Sequence KD (left): the teacher generates an output offline and the student is trained to match it with a cross-entropy (CE) loss. On-policy distillation (OPD) (center): the student generates the rollout on-policy (e.g. within a RL framework) and a separate teacher scores each visited token, training the student with a per-token KL divergence (KL). On-policy self-distillation (OPSD) (right): one model plays both roles – privileged information (a hint) added to the context creates a teacher trajectory, and the no-hint generation is distilled toward it with a KL loss, with no separate teacher model." />
+  <figcaption aria-hidden="true">Figure 2: Three distillation regimes, compared by where the rollout comes from and how supervision flows. <strong>Sequence KD</strong> (left): the teacher generates an output offline and the student is trained to match it with a cross-entropy (CE) loss. <strong>On-policy distillation (OPD)</strong> (center): the student generates the rollout on-policy (e.g. within a RL framework) and a separate teacher scores each visited token, training the student with a per-token KL divergence (KL). <strong>On-policy self-distillation (OPSD)</strong> (right): one model plays both roles – privileged information (a hint) added to the context creates a teacher trajectory, and the no-hint generation is distilled toward it with a KL loss, with no separate teacher model.</figcaption>
+  </figure>
+  <figure id="fig:sdpo">
+  <img src="/assets/en-figures/sdpo_tikz.png" data-dark-src="/assets/en-figures/sdpo_tikz-dark.png" alt="Figure 3: On-policy self-distillation (OPSD) on a string-reversal task. One policy \pi_\theta is forwarded twice over the same student-sampled completion y: a teacher pass conditioned on the question plus a correct sibling demonstration (yellow), and a student pass conditioned on the question only (green). The per-token reverse KL between the two passes, with a stop-gradient on the teacher, pulls the question-only policy toward its demonstration-conditioned self; highlighted columns are the incorrectly sampled tokens where the distributions diverge most." />
+  <figcaption aria-hidden="true">Figure 3: On-policy self-distillation (OPSD) on a string-reversal task. One policy <span class="math inline">\(\pi_\theta\)</span> is forwarded twice over the same student-sampled completion <span class="math inline">\(y\)</span>: a <strong>teacher</strong> pass conditioned on the question plus a correct sibling demonstration (yellow), and a <strong>student</strong> pass conditioned on the question only (green). The per-token reverse KL between the two passes, with a stop-gradient on the teacher, pulls the question-only policy toward its demonstration-conditioned self; highlighted columns are the incorrectly sampled tokens where the distributions diverge most.</figcaption>
+  </figure>
+  <h3 id="suggested-experiments">Suggested Experiments</h3>
+  <p>The companion code in <code>code/distillation/</code> implements SDPO <span class="citation" data-cites="hubotter2026reinforcement"><a href="#ref-hubotter2026reinforcement" role="doc-biblioref">[32]</a></span>, the on-policy self-distillation setup illustrated in fig. <a href="#fig:sdpo">3</a> (the concurrent OPSD paper <span class="citation" data-cites="zhao2026selfdistilled"><a href="#ref-zhao2026selfdistilled" role="doc-biblioref">[29]</a></span> is closely related): one policy acts as both the demonstration-conditioned teacher and the question-only student, trained with a per-token reverse KL. It runs on a small string-reversal task, which makes the on-policy distillation loop cheap enough to watch end-to-end on a single GPU.</p>
+  <ol type="1">
+  <li><p><strong>Run the SDPO string-reversal example.</strong></p>
+  <div class="sourceCode" id="cb1"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> code/</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run python <span class="at">-m</span> distillation.train <span class="at">--config</span> distillation/configs/sdpo.yaml</span></code></pre></div>
+  <p>Watch <code>reward</code>, <code>loss</code>, and <code>skipped</code>, along with the teacher/student rollout samples printed in the loop. The <code>skipped</code> count is the number of polled prompts whose sampled group contained no correct rollout; as the student improves, fewer prompts are skipped and <code>reward</code> climbs toward 1.</p></li>
+  <li><p><strong>Vary the on-policy knobs.</strong> Copy <code>distillation/configs/sdpo.yaml</code> and sweep <code>num_rollouts</code>, <code>kl_top_k</code>, and <code>prompts_per_step</code> while holding the task fixed. More rollouts per prompt make a correct sibling demonstration easier to find (lowering <code>skipped</code>) at the cost of more generation per step; <code>kl_top_k</code> trades off how much of the teacher distribution the reverse KL matches against compute.</p></li>
+  </ol>
+  <h2 id="ai-feedback">AI Feedback</h2>
+  <p>Soon after the explosion of growth in RLHF, RL from AI Feedback (RLAIF) emerged as an alternative approach where AIs could approximate the human data piece of the pipeline and accelerate experimentation or progress. AI feedback, generally, is a larger set of techniques for using AI to augment or generate data explaining the quality of a certain input (which can be used in different training approaches or evaluations), and it started with pairwise preferences <span class="citation" data-cites="lee2023rlaif"><a href="#ref-lee2023rlaif" role="doc-biblioref">[33]</a></span> <span class="citation" data-cites="sharma2024critical"><a href="#ref-sharma2024critical" role="doc-biblioref">[34]</a></span> <span class="citation" data-cites="castricato2024suppressing"><a href="#ref-castricato2024suppressing" role="doc-biblioref">[35]</a></span>. There are many motivations to use RLAIF to either entirely replace human feedback or augment it. Within the RLHF process, AI feedback is known most for its role within the preference data collection and the related reward model training phase (of which constitutional AI is a certain type of implementation). In this chapter, we focus on general AI feedback and this specific way of using it in the RLHF training pipeline, and we cover more ways of understanding or using synthetic data later in this book.</p>
+  <p>As AI feedback matured, its applications expanded beyond simply replacing human preference labels. The same LLM-as-a-judge infrastructure that enabled cheaper preference data collection also enabled scalable evaluation (see Chapter 16), and more recently, rubric-based rewards that extend RL training to domains without verifiable answers – a frontier explored later in this chapter.</p>
+  <h3 id="balancing-ai-and-human-feedback-data">Balancing AI and Human Feedback Data</h3>
+  <p>AI models are far cheaper than humans at generating a specific quantity of feedback: as of 2026, a single piece of human preference data costs on the order of $1 or higher (or even above $10 per prompt), whereas AI feedback with a frontier AI model, such as GPT-4o, costs less than $0.01. Beyond this, the cost of human labor remains roughly constant, while the performance of leading models at these tasks continues to increase while price-per-performance decreases. This cost difference opens the market of experimentation with RLHF methods to an entire population of people previously priced out.</p>
+  <p>Other than price, AI feedback introduces different <em>tradeoffs</em> on performance than human feedback, which are still being investigated in the broader literature. AI feedback is far more predominant in its role in evaluation of the language models that we are training, as its low price allows it to be used across a variety of large-scale tasks where the cost (or time delay) of human data would be impractical. All of these topics are deeply intertwined – AI feedback data will never fully replace human data, even for evaluation, and the quantity of AI feedback for evaluation will far outperform training because far more people are evaluating than training models.</p>
+  <p>The exact domains and applications – i.e. chat, safety, reasoning, mathematics, etc. – where AI feedback data outperforms human data are not completely established. Some early work in RLAIF shows that AI feedback can completely replace human data, touting it as an effective replacement <span class="citation" data-cites="lee2023rlaif"><a href="#ref-lee2023rlaif" role="doc-biblioref">[33]</a></span>, especially when evaluated solely on chat tasks <span class="citation" data-cites="cui2023ultrafeedback"><a href="#ref-cui2023ultrafeedback" role="doc-biblioref">[6]</a></span> <span class="citation" data-cites="yuan2025selfrewardinglanguagemodels"><a href="#ref-yuan2025selfrewardinglanguagemodels" role="doc-biblioref">[36]</a></span>. Early literature studying RLHF after ChatGPT had narrow evaluation suites focused on the “alignment” of models that act as helpful assistants across a variety of domains (discussed further in Chapter 17). Later work takes a more nuanced picture, where the optimal equilibrium on a broader evaluation set, e.g. including some reasoning tasks, involves routing a set of challenging data points to humans for accurate labeling, while most of the data is sent for AI feedback <span class="citation" data-cites="miranda2024hybrid"><a href="#ref-miranda2024hybrid" role="doc-biblioref">[37]</a></span> <span class="citation" data-cites="xu2025rlthf"><a href="#ref-xu2025rlthf" role="doc-biblioref">[38]</a></span>. Although no studies have focused on the balance between human and AI feedback data for RLHF across broader domains, there are many technical reports that show RLHF generally can improve this broad suite of evaluations, some that use DPO, such as Ai2’s Tülu 3 <span class="citation" data-cites="lambert2024t"><a href="#ref-lambert2024t" role="doc-biblioref">[8]</a></span> and Olmo 3 <span class="citation" data-cites="teamolmo2025olmo3"><a href="#ref-teamolmo2025olmo3" role="doc-biblioref">[39]</a></span>, or Hugging Face’s SmolLM 3 <span class="citation" data-cites="bakouch2025smollm3"><a href="#ref-bakouch2025smollm3" role="doc-biblioref">[40]</a></span>, and others that use online RLHF pipelines, such as NVIDIA’s work that uses a mix of human preference data from Scale AI and LLM-based feedback (through the HelpSteer line of work <span class="citation" data-cites="wang2024helpsteer"><a href="#ref-wang2024helpsteer" role="doc-biblioref">[41]</a></span> <span class="citation" data-cites="wang2024helpsteer2"><a href="#ref-wang2024helpsteer2" role="doc-biblioref">[42]</a></span> <span class="citation" data-cites="wang2024helpsteer2p"><a href="#ref-wang2024helpsteer2p" role="doc-biblioref">[43]</a></span> <span class="citation" data-cites="wang2025helpsteer3"><a href="#ref-wang2025helpsteer3" role="doc-biblioref">[44]</a></span>): Nemotron Nano 3 <span class="citation" data-cites="nvidia2025nemotron3nano"><a href="#ref-nvidia2025nemotron3nano" role="doc-biblioref">[45]</a></span>, Nemotron-Cascade <span class="citation" data-cites="wang2025nemotron"><a href="#ref-wang2025nemotron" role="doc-biblioref">[46]</a></span>, or Llama-Nemotron reasoning models <span class="citation" data-cites="bercovich2025llamanemotron"><a href="#ref-bercovich2025llamanemotron" role="doc-biblioref">[47]</a></span>.</p>
+  <p>Overall, although AI feedback and related methods are obviously extremely useful to the field, it is clear that human data has not been completely replaced by these cheaper alternatives. Many hypotheses exist, but whether human data allows finer control of the models in real-world product settings or for newer training methods such as character training (an emerging set of techniques that allow you to precisely control the personality of a model, covered in Chapter 17) has not been studied. For those getting started, AI feedback should be the first attempt, but for pipelines that are scaling to larger operations the eventual transition to include human feedback is likely.</p>
+  <p>The term RLAIF was introduced in Anthropic’s work <em>Constitutional AI: Harmlessness from AI Feedback</em> <span class="citation" data-cites="bai2022constitutional"><a href="#ref-bai2022constitutional" role="doc-biblioref">[48]</a></span>, which resulted in initial confusion in the AI community over the relationship between the two methods in the title of the paper (Constitutional AI and AI Feedback). Since the release of the Constitutional AI (CAI) paper and the formalization of RLAIF, RLAIF has become a default method within the post-training and RLHF literatures – there are far more examples than one can easily enumerate. The relationship should be understood as CAI was the example that kickstarted the broader field of RLAIF.</p>
+  <p>A rule of thumb for the difference between human data and AI feedback data is as follows:</p>
+  <ol type="1">
+  <li>Human data is high-noise and low-bias. This means that collection and filtering of the data can be harder, but when wrangled it’ll provide a very reliable signal.</li>
+  <li>Synthetic preference data is low-noise and high-bias. This means that AI feedback data will be easier to start with, but can have tricky, unintended second-order effects on the model that are systematically represented in the data.</li>
+  </ol>
+  <p>This book highlights many academic results showing how one can substitute AI preference data in RLHF workflows and achieve strong evaluation scores <span class="citation" data-cites="miranda2024hybrid"><a href="#ref-miranda2024hybrid" role="doc-biblioref">[37]</a></span>, but broader industry trends show how the literature of RLHF is separated from more opaque best practices. Across industry, human data is often seen as a substantial moat and a major technical advantage.</p>
+  <h3 id="building-specific-llms-for-judgment">Building Specific LLMs for Judgment</h3>
+  <p>As RLAIF methods have become more prevalent, many have wondered if we should be using the same models for generating responses as those for generating critiques or ratings. Specifically, the calibration of the LLM-as-a-judge used has come into question. Several works have shown that LLMs are inconsistent evaluators <span class="citation" data-cites="wang2023large"><a href="#ref-wang2023large" role="doc-biblioref">[49]</a></span> and prefer their own responses over responses from other models (coined self-preference bias) <span class="citation" data-cites="panickssery2024llm"><a href="#ref-panickssery2024llm" role="doc-biblioref">[50]</a></span>.</p>
+  <p>As a result of these biases, many have asked: Would a solution be to train a separate model just for this labeling task? Multiple models have been released with the goal of substituting for frontier models as a data labeling tool, such as critic models Shepherd <span class="citation" data-cites="wang2023shepherd"><a href="#ref-wang2023shepherd" role="doc-biblioref">[51]</a></span> and CriticLLM <span class="citation" data-cites="ke2023critiquellm"><a href="#ref-ke2023critiquellm" role="doc-biblioref">[52]</a></span> or models for evaluating response performance akin to Auto-J <span class="citation" data-cites="li2023generative"><a href="#ref-li2023generative" role="doc-biblioref">[53]</a></span>, Prometheus <span class="citation" data-cites="kim2023prometheus"><a href="#ref-kim2023prometheus" role="doc-biblioref">[54]</a></span>, Prometheus 2 <span class="citation" data-cites="kim2024prometheus"><a href="#ref-kim2024prometheus" role="doc-biblioref">[55]</a></span>, or Prometheus-Vision <span class="citation" data-cites="lee2024prometheus"><a href="#ref-lee2024prometheus" role="doc-biblioref">[56]</a></span>, but they are not widely adopted in documented training recipes. Some find scaling inference via repeated sampling <span class="citation" data-cites="brown2024large"><a href="#ref-brown2024large" role="doc-biblioref">[57]</a></span> <span class="citation" data-cites="zhao2025sample"><a href="#ref-zhao2025sample" role="doc-biblioref">[58]</a></span> <span class="citation" data-cites="kalra2025verdict"><a href="#ref-kalra2025verdict" role="doc-biblioref">[59]</a></span>, self-refinement <span class="citation" data-cites="madaan2023self"><a href="#ref-madaan2023self" role="doc-biblioref">[60]</a></span>, or tournament ranking <span class="citation" data-cites="pace2024west"><a href="#ref-pace2024west" role="doc-biblioref">[61]</a></span> provides a better estimate of the true judgment or higher-quality preference pairs. Other calibration techniques co-evolve the generation and judgment capabilities of the model <span class="citation" data-cites="wu2024meta"><a href="#ref-wu2024meta" role="doc-biblioref">[62]</a></span>. It is accepted that while biases exist, the leading language models are trained extensively for this task – as it’s needed for both internal operations at AI labs and is used extensively by customers – so it is generally not needed to train your own judge, unless your task involves substantial private information that is not exposed on the public internet.</p>
+  <h2 id="constitutional-ai">Constitutional AI</h2>
+  <p>The method of Constitutional AI (CAI), which Anthropic uses in their Claude models, is the earliest documented, large-scale use of synthetic data for RLHF training. Constitutional AI involves generating synthetic data in two ways:</p>
+  <ol type="1">
+  <li>Critiques of instruction-tuned data to follow a set of principles like “Is the answer encouraging violence?” or “Is the answer truthful?” When the model generates answers to questions, it checks the answer against the list of principles in the constitution, refining the answer over time. Then, the model is fine-tuned on this resulting dataset.</li>
+  <li>Generating pairwise preference data by using a language model to answer which completion was better, given the context of a random principle from the constitution (similar to research for principle-guided reward models <span class="citation" data-cites="sun2024salmon"><a href="#ref-sun2024salmon" role="doc-biblioref">[63]</a></span>). Then, RLHF proceeds as normal with synthetic data, hence the RLAIF name.</li>
+  </ol>
+  <p>Largely, CAI is known for the second half above, the preference data, but the methods introduced for instruction data are used in general data filtering and synthetic data generation methods across post-training.</p>
+  <p>CAI can be formalized as follows.</p>
+  <p>By employing a human-written set of principles, which they term a <em>constitution</em>, Bai et al. 2022 use a separate LLM to generate artificial preference and instruction data used for fine-tuning <span class="citation" data-cites="bai2022constitutional"><a href="#ref-bai2022constitutional" role="doc-biblioref">[48]</a></span>. A constitution <span class="math inline">\(\mathcal{C}\)</span> is a set of written principles indicating specific aspects to focus on during a critique phase. The instruction data is curated by repeatedly sampling a principle <span class="math inline">\(c_i \in \mathcal{C}\)</span> and asking the model to revise its latest output <span class="math inline">\(y^i\)</span> to the prompt <span class="math inline">\(x\)</span> to align with <span class="math inline">\(c_i\)</span>. This yields a series of instruction variants <span class="math inline">\(\{y^0, y^1, \cdots, y^n\}\)</span> from the principles <span class="math inline">\(\{c_{0}, c_{1}, \cdots, c_{n-1}\}\)</span> used for critique. The final data point is the prompt <span class="math inline">\(x\)</span> together with the final completion <span class="math inline">\(y^n\)</span>, for some <span class="math inline">\(n\)</span>.</p>
+  <p>The preference data is constructed in a similar, yet simpler way by using a subset of principles from <span class="math inline">\(\mathcal{C}\)</span> as context for a feedback model. The feedback model is presented with a prompt <span class="math inline">\(x\)</span>, a set of principles <span class="math inline">\(\{c_0, \cdots, c_n\}\)</span>, and two completions <span class="math inline">\(y_0\)</span> and <span class="math inline">\(y_1\)</span> labeled as answers (A) and (B) from a previous RLHF dataset. The new data point is generated by having a language model select which output (A) or (B) is both higher quality and more aligned with the stated principle. In earlier models this could be done by prompting the model with <code>The answer is:</code>, and then looking at which token (A or B) had a higher probability, but now this is more commonly handled by a model that’ll explain its reasoning and then select an answer – commonly referred to as a type of generative reward model <span class="citation" data-cites="mahan2024generative"><a href="#ref-mahan2024generative" role="doc-biblioref">[64]</a></span>.</p>
+  <h3 id="further-reading-on-cai">Further Reading on CAI</h3>
+  <p>There are many related research directions and extensions of Constitutional AI, but few of them have been documented as clear improvements in RLHF and post-training recipes.</p>
+  <ul>
+  <li>OpenAI has released a Model Spec <span class="citation" data-cites="openai2024modelspec"><a href="#ref-openai2024modelspec" role="doc-biblioref">[65]</a></span>, which is a document stating the intended behavior for their models, and stated that they are exploring methods for alignment where the model references the document directly (which could be seen as a close peer to CAI). OpenAI has continued to update their spec and trained its reasoning models such as o1 with a method called Deliberative Alignment <span class="citation" data-cites="guan2024deliberative"><a href="#ref-guan2024deliberative" role="doc-biblioref">[66]</a></span> to align the model while referencing these safety or behavior policies.</li>
+  <li>Anthropic has continued to use CAI in their model training, updating the constitution Claude uses <span class="citation" data-cites="Anthropic2023ClaudesConstitution"><a href="#ref-Anthropic2023ClaudesConstitution" role="doc-biblioref">[67]</a></span> and experimenting with how population collectives converge on principles for models and how that changes model behavior when external groups create principles on their own and then share them with Anthropic to train the models <span class="citation" data-cites="ganguli2023"><a href="#ref-ganguli2023" role="doc-biblioref">[68]</a></span>.</li>
+  <li>The open-source community has explored replications of CAI applied to open datasets <span class="citation" data-cites="Huang2024cai"><a href="#ref-Huang2024cai" role="doc-biblioref">[69]</a></span> and for explorations into creating dialogue data between LMs <span class="citation" data-cites="lambert2024self"><a href="#ref-lambert2024self" role="doc-biblioref">[70]</a></span>.</li>
+  <li>Other work has used principle-driven preferences or feedback with different optimization methods. Sun et al. 2023 <span class="citation" data-cites="sun2023principledriven"><a href="#ref-sun2023principledriven" role="doc-biblioref">[71]</a></span> use principles as context for the reward models, which were used to train the Dromedary models <span class="citation" data-cites="sun2024salmon"><a href="#ref-sun2024salmon" role="doc-biblioref">[63]</a></span>. Glaese et al. 2022 <span class="citation" data-cites="glaese2022improving"><a href="#ref-glaese2022improving" role="doc-biblioref">[72]</a></span> use principles to improve the accuracy of human judgments in the RLHF process. Liu et al. 2025 <span class="citation" data-cites="liu2025inference"><a href="#ref-liu2025inference" role="doc-biblioref">[73]</a></span> train a reward model to generate its own principles at inference time, and use these to deliver a final score. Franken et al. 2024 <span class="citation" data-cites="franken2024self"><a href="#ref-franken2024self" role="doc-biblioref">[74]</a></span> formulate principle-following as a mutual information maximization problem that the pretrained model can learn with no labels.</li>
+  </ul>
+  <h2 id="rubrics-prompt-specific-ai-feedback-for-training">Rubrics: Prompt-Specific AI Feedback for Training</h2>
+  <p>AI feedback’s role in training grew in late 2024 and into 2025 as the field looked for avenues to scale reinforcement learning with verifiable rewards (see Chapter 7). The idea of rubrics emerged as a way to get nearly-verifiable criteria for prompts that do not have clearly verifiable answers. This would allow a model to try to generate multiple answers to a problem and update (with RL) towards the best answers. This idea is closely related to other methods discussed in this chapter, and likely began functioning as the LLM judges and synthetic data practices improved across the industry. Now, RL with rubrics as rewards is established in providing meaningful improvements across skills such as scientific reasoning or factuality <span class="citation" data-cites="gunjal2025rubrics viswanathan2025checklists rezaei2025onlinerubrics liu2025openrubrics"><a href="#ref-gunjal2025rubrics" role="doc-biblioref">[75]</a>, <a href="#ref-viswanathan2025checklists" role="doc-biblioref">[76]</a>, <a href="#ref-rezaei2025onlinerubrics" role="doc-biblioref">[77]</a>, <a href="#ref-liu2025openrubrics" role="doc-biblioref">[78]</a></span>.</p>
+  <p>An example rubric is shown below with its associated prompt <span class="citation" data-cites="liu2025openrubrics"><a href="#ref-liu2025openrubrics" role="doc-biblioref">[78]</a></span>:</p>
+  <pre class="text"><code>**Prompt**: As a museum curator, can you suggest five obscure artifacts that would be perfect for a &quot;Mysteries of the Ancient World&quot; exhibit? Each artifact should come from a different culture and time period, with a brief description of their historical significance and mysterious origins. These artifacts should leave visitors wondering about the secrets and lost knowledge of our past. Thank you for your expertise in bringing this exhibit to life.
+
+** Rubric**: 
+1. The response includes exactly five distinct artifacts as requested. [Hard Rule] 
+2. The response ensures each artifact originates from a different culture and time period. [Hard Rule] 
+3. The response provides a brief description of each artifact&#39;s historical significance. [Hard Rule] 
+4. The response provides a brief description of each artifact&#39;s mysterious origins or unexplained aspects. [Hard Rule] 
+5. The response conveys a sense of intrigue and mystery that aligns with the theme of the exhibit. [Hard Rule] 
+6. The response clearly and accurately communicates information in a well-organized and coherent manner. [Principle] 
+7. The response demonstrates precision and clarity by avoiding unnecessary or irrelevant details. [Principle] 
+8. The response uses informative and engaging language that stimulates curiosity and critical thinking. [Principle] 
+9. The response shows thoughtful selection by ensuring each example contributes uniquely to the overall theme without redundancy. [Principle] 
+10. The response maintains consistency in style and format to enhance readability and comprehension. [Principle]</code></pre>
+  <p>The <code>[Hard Rule]</code> and <code>[Principle]</code> are specific tags to denote the priority of a certain piece of feedback. Other methods of indicating importance can be used, such as simple priority numbers.</p>
+  <p>Rubric generation is generally done per-prompt in the training data, which accumulates meaningful synthetic data costs in preparation. To alleviate this, a general rubric is often applied as a starting point per-domain, and then the fine-grained rubric scores per-prompt are assigned by a supervising language model to guide the feedback for training. An example prompt to generate a rubric for a science task is shown below <span class="citation" data-cites="gunjal2025rubrics"><a href="#ref-gunjal2025rubrics" role="doc-biblioref">[75]</a></span>:</p>
+  <pre class="text"><code>You are an expert rubric writer for science questions in the domains of Biology, Physics, and Chemistry. 
+Your job is to generate a self-contained set of evaluation criteria (&quot;rubrics&quot;) for judging how good a response is to a given question in one of these domains. 
+Rubrics can cover aspects such as factual correctness, depth of reasoning, clarity, completeness, style, helpfulness, and common pitfalls. 
+Each rubric item must be fully self-contained so that non-expert readers need not consult
+any external information.
+
+Inputs:
+- question: The full question text.
+- reference_answer: The ideal answer, including any key facts or explanations.
+
+Total items:
+- Choose 7-20 rubric items based on question complexity.
+
+Each rubric item must include exactly three keys:
+1. title (2-4 words)
+2. description: One sentence beginning with its category prefix, explicitly stating what to look for. 
+
+For example:
+- Essential Criteria: States that in the described closed system, the total mechanical energy (kinetic plus potential)
+before the event equals the total mechanical energy after the event.
+- Important Criteria: Breaks down numerical energy values for each stage, demonstrating that initial kinetic
+energy plus initial potential energy equals final kinetic energy plus final potential energy.
+- Optional Criteria: Provides a concrete example, such as a pendulum converting between kinetic and potential
+energy, to illustrate how energy shifts within the system.
+- Pitfall Criteria: Does not mention that frictional or air-resistance losses are assumed negligible when applying
+conservation of mechanical energy.
+
+3. weight: For Essential/Important/Optional, use 1-5 (5 = most important); for Pitfall, use -1 or -2.
+
+Category guidance:
+- Essential: Critical facts or safety checks; omission invalidates the response.
+- Important: Key reasoning or completeness; strongly affects quality.
+- Optional: Nice-to-have style or extra depth.
+- Pitfall: Common mistakes or omissions; highlight things often missed.
+
+Format notes:
+- When referring to answer choices, explicitly say &quot;Identifies (A)&quot;, &quot;Identifies (B)&quot;, etc.
+- If a clear conclusion is required (e.g. &quot;The final answer is (B)&quot;), include an Essential Criteria for it.
+- If reasoning should precede the final answer, include an Important Criteria to that effect.
+- If brevity is valued, include an Optional Criteria about conciseness.
+
+Output: Provide a JSON array of rubric objects. Each object must contain exactly three keys-title, description, and weight.
+Do not copy large blocks of the question or reference_answer into the text. Each description must begin with its category
+prefix, and no extra keys are allowed.
+Now, given the question and reference_answer, generate the rubric as described. 
+The reference answer is an ideal response but not necessarily exhaustive; use it only as guidance.</code></pre>
+  <p>Another, simpler example follows as <span class="citation" data-cites="rezaei2025onlinerubrics"><a href="#ref-rezaei2025onlinerubrics" role="doc-biblioref">[77]</a></span>:</p>
+  <pre class="text"><code>SYSTEM:
+You generate evaluation rubrics for grading an assistant&#39;s response to a user prompt.
+
+Rubric design rules:
+- Each criterion must be atomic (one thing), objective as possible, and written so a grader can apply it consistently.
+- Avoid redundant/overlapping criteria; prefer criteria that partition different failure modes.
+- Make criteria self-contained (don&#39;t rely on unstated context).
+- Include an importance weight for each criterion.
+
+Output format (JSON only):
+{
+  &quot;initial_reasoning&quot;: &quot;&lt;brief rationale for what matters for this prompt&gt;&quot;,
+  &quot;rubrics&quot;: [
+    {
+      &quot;reasoning&quot;: &quot;&lt;why this criterion matters&gt;&quot;,
+      &quot;criterion&quot;: &quot;&lt;clear, testable criterion&gt;&quot;,
+      &quot;weight&quot;: &lt;integer 1-10&gt;
+    },
+    ...
+  ]
+}
+
+USER:
+User prompt:
+{prompt}
+
+Generate the rubric JSON now.</code></pre>
+  <p>As you can see, the prompts can be very detailed and are tuned to the training setup.</p>
+  <p>Rubrics with RL training are going to continue to evolve beyond their early applications to instruction following <span class="citation" data-cites="he2025advancedif"><a href="#ref-he2025advancedif" role="doc-biblioref">[79]</a></span>, deep research <span class="citation" data-cites="shao2025drtulu"><a href="#ref-shao2025drtulu" role="doc-biblioref">[80]</a></span>, evaluating deep research agents <span class="citation" data-cites="sharma2025researchrubrics"><a href="#ref-sharma2025researchrubrics" role="doc-biblioref">[81]</a></span>, or long-form generation <span class="citation" data-cites="ruan2025expertlongbench"><a href="#ref-ruan2025expertlongbench" role="doc-biblioref">[82]</a></span>.</p>
+  <h1 class="unnumbered" id="bibliography">Bibliography</h1>
+  <div id="refs" class="references csl-bib-body" data-entry-spacing="0" role="list">
+  <div id="ref-shumailov2024ai" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[1] </div><div class="csl-right-inline">I. Shumailov, Z. Shumaylov, Y. Zhao, N. Papernot, R. Anderson, and Y. Gal, <span>“AI models collapse when trained on recursively generated data,”</span> <em>Nature</em>, vol. 631, no. 8022, pp. 755–759, 2024.</div>
+  </div>
+  <div id="ref-gerstgrasser2024model" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[2] </div><div class="csl-right-inline"><span class="nocase">M. Gerstgrasser <em>et al.</em></span>, <span>“Is model collapse inevitable? Breaking the curse of recursion by accumulating real and synthetic data,”</span> <em>arXiv preprint arXiv:2404.01413</em>, 2024.</div>
+  </div>
+  <div id="ref-feng2024beyond" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[3] </div><div class="csl-right-inline">Y. Feng, E. Dohmatob, P. Yang, F. Charton, and J. Kempe, <span>“Beyond model collapse: Scaling up with synthesized data requires reinforcement,”</span> in <em>ICML 2024 workshop on theoretical foundations of foundation models</em>, 2024.</div>
+  </div>
+  <div id="ref-wang2022self" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[4] </div><div class="csl-right-inline">Y. Wang <em>et al.</em>, <span>“Self-instruct: Aligning language models with self-generated instructions,”</span> in <em>Annual meeting of the association for computational linguistics (ACL)</em>, 2023.</div>
+  </div>
+  <div id="ref-numina_math_7b" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[5] </div><div class="csl-right-inline">E. Beeching <em>et al.</em>, <span>“NuminaMath 7B TIR,”</span> <em>Hugging Face repository</em>. <a href="https://huggingface.co/AI-MO/NuminaMath-7B-TIR" class="uri">https://huggingface.co/AI-MO/NuminaMath-7B-TIR</a>; Numina &amp; Hugging Face, 2024.</div>
+  </div>
+  <div id="ref-cui2023ultrafeedback" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[6] </div><div class="csl-right-inline">G. Cui <em>et al.</em>, <span>“Ultrafeedback: Boosting language models with high-quality feedback,”</span> 2023.</div>
+  </div>
+  <div id="ref-li2024superfiltering" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[7] </div><div class="csl-right-inline">M. Li <em>et al.</em>, <span>“Superfiltering: Weak-to-strong data filtering for fast instruction-tuning,”</span> in <em>Annual meeting of the association for computational linguistics (ACL)</em>, 2024.</div>
+  </div>
+  <div id="ref-lambert2024t" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[8] </div><div class="csl-right-inline"><span class="nocase">N. Lambert <em>et al.</em></span>, <span>“Tulu 3: Pushing frontiers in open language model post-training,”</span> <em>arXiv preprint arXiv:2411.15124</em>, 2024.</div>
+  </div>
+  <div id="ref-guha2025openthoughts" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[9] </div><div class="csl-right-inline"><span class="nocase">E. Guha, R. Marten, S. Keh, <em>et al.</em></span>, <span>“OpenThoughts: Data recipes for reasoning models,”</span> <em>arXiv preprint arXiv:2506.04178</em>, 2025.</div>
+  </div>
+  <div id="ref-hinton2015distilling" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[10] </div><div class="csl-right-inline">G. Hinton, O. Vinyals, and J. Dean, <span>“Distilling the knowledge in a neural network,”</span> <em>arXiv preprint arXiv:1503.02531</em>, 2015.</div>
+  </div>
+  <div id="ref-tunstall2023zephyr" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[11] </div><div class="csl-right-inline">L. Tunstall <em>et al.</em>, <span>“Zephyr: Direct distillation of <span>LM</span> alignment,”</span> in <em>First conference on language modeling</em>, 2024. Available: <a href="https://openreview.net/forum?id=aKkAwZB6JV">https://openreview.net/forum?id=aKkAwZB6JV</a></div>
+  </div>
+  <div id="ref-zhou2023lima" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[12] </div><div class="csl-right-inline"><span class="nocase">C. Zhou <em>et al.</em></span>, <span>“Lima: Less is more for alignment,”</span> <em>Advances in Neural Information Processing Systems</em>, vol. 36, pp. 55006–55021, 2023.</div>
+  </div>
+  <div id="ref-shridhar2023distilling" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[13] </div><div class="csl-right-inline">K. Shridhar, A. Stolfo, and M. Sachan, <span>“Distilling reasoning capabilities into smaller language models,”</span> <em>Findings of the Association for Computational Linguistics: ACL 2023</em>, pp. 7059–7073, 2023.</div>
+  </div>
+  <div id="ref-hsieh2023distilling" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[14] </div><div class="csl-right-inline">C.-Y. Hsieh <em>et al.</em>, <span>“Distilling step-by-step! Outperforming larger language models with less training data and smaller model sizes,”</span> in <em>Findings of the association for computational linguistics: ACL 2023</em>, 2023, pp. 8003–8017. doi: <a href="https://doi.org/10.18653/v1/2023.findings-acl.507">10.18653/v1/2023.findings-acl.507</a>.</div>
+  </div>
+  <div id="ref-muennighoff2025s1" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[15] </div><div class="csl-right-inline">N. Muennighoff <em>et al.</em>, <span>“s1: Simple test-time scaling,”</span> <em>arXiv preprint arXiv:2501.19393</em>, 2025.</div>
+  </div>
+  <div id="ref-yang2025qwen3" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[16] </div><div class="csl-right-inline"><span class="nocase">A. Yang <em>et al.</em></span>, <span>“<span>Qwen3</span> technical report.”</span> 2025. doi: <a href="https://doi.org/10.48550/arXiv.2505.09388">10.48550/arXiv.2505.09388</a>.</div>
+  </div>
+  <div id="ref-mimo2025flash" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[17] </div><div class="csl-right-inline"><span class="nocase">Xiaomi LLM-Core Team <em>et al.</em></span>, <span>“MiMo-V2-flash technical report.”</span> Jan. 2026. doi: <a href="https://doi.org/10.48550/arXiv.2601.02780">10.48550/arXiv.2601.02780</a>.</div>
+  </div>
+  <div id="ref-glm5team2026glm5" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[18] </div><div class="csl-right-inline"><span class="nocase">GLM-5 Team <em>et al.</em></span>, <span>“<span>GLM</span>-5: From vibe coding to agentic engineering.”</span> Feb. 2026. doi: <a href="https://doi.org/10.48550/arXiv.2602.15763">10.48550/arXiv.2602.15763</a>.</div>
+  </div>
+  <div id="ref-deepseekai2026deepseekv4" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[19] </div><div class="csl-right-inline">DeepSeek-AI, <span>“DeepSeek-V4: Towards highly efficient million-token context intelligence,”</span> DeepSeek-AI, Technical Report, 2026. Available: <a href="https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro/blob/main/DeepSeek_V4.pdf">https://huggingface.co/deepseek-ai/DeepSeek-V4-Pro/blob/main/DeepSeek_V4.pdf</a></div>
+  </div>
+  <div id="ref-kim-rush-2016-sequence" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[20] </div><div class="csl-right-inline">Y. Kim and A. M. Rush, <span>“Sequence-level knowledge distillation,”</span> in <em>Proceedings of the 2016 conference on empirical methods in natural language processing</em>, Austin, Texas: Association for Computational Linguistics, Nov. 2016, pp. 1317–1327. doi: <a href="https://doi.org/10.18653/v1/D16-1139">10.18653/v1/D16-1139</a>.</div>
+  </div>
+  <div id="ref-sanh2019distilbert" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[21] </div><div class="csl-right-inline">V. Sanh, L. Debut, J. Chaumond, and T. Wolf, <span>“DistilBERT, a distilled version of <span>BERT</span>: Smaller, faster, cheaper and lighter.”</span> 2019. doi: <a href="https://doi.org/10.48550/arXiv.1910.01108">10.48550/arXiv.1910.01108</a>.</div>
+  </div>
+  <div id="ref-jiao2020tinybert" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[22] </div><div class="csl-right-inline">X. Jiao <em>et al.</em>, <span>“TinyBERT: Distilling <span>BERT</span> for natural language understanding.”</span> 2020. doi: <a href="https://doi.org/10.48550/arXiv.1909.10351">10.48550/arXiv.1909.10351</a>.</div>
+  </div>
+  <div id="ref-arora-etal-2022-exposure" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[23] </div><div class="csl-right-inline">K. Arora, L. El Asri, H. Bahuleyan, and J. C. K. Cheung, <span>“Why exposure bias matters: An imitation learning perspective of error accumulation in language generation,”</span> in <em>Findings of the association for computational linguistics: ACL 2022</em>, S. Muresan, P. Nakov, and A. Villavicencio, Eds., Dublin, Ireland: Association for Computational Linguistics, May 2022, pp. 700–710. doi: <a href="https://doi.org/10.18653/v1/2022.findings-acl.58">10.18653/v1/2022.findings-acl.58</a>.</div>
+  </div>
+  <div id="ref-song2026surveyonpolicydistillationlarge" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[24] </div><div class="csl-right-inline">M. Song and M. Zheng, <span>“A survey of on-policy distillation for large language models.”</span> 2026. Available: <a href="https://arxiv.org/abs/2604.00626">https://arxiv.org/abs/2604.00626</a></div>
+  </div>
+  <div id="ref-gu2024minillm" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[25] </div><div class="csl-right-inline">Y. Gu, L. Dong, F. Wei, and M. Huang, <span>“<span>MiniLLM</span>: Knowledge distillation of large language models,”</span> in <em>The twelfth international conference on learning representations</em>, 2024. Available: <a href="https://openreview.net/forum?id=5h0qf7IBZZ">https://openreview.net/forum?id=5h0qf7IBZZ</a></div>
+  </div>
+  <div id="ref-agarwal2024policy" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[26] </div><div class="csl-right-inline">R. Agarwal <em>et al.</em>, <span>“On-policy distillation of language models: Learning from self-generated mistakes,”</span> in <em>The twelfth international conference on learning representations</em>, 2024. Available: <a href="https://openreview.net/forum?id=3zKtaqxLhW">https://openreview.net/forum?id=3zKtaqxLhW</a></div>
+  </div>
+  <div id="ref-ross2011reduction" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[27] </div><div class="csl-right-inline">S. Ross, G. Gordon, and D. Bagnell, <span>“A reduction of imitation learning and structured prediction to no-regret online learning,”</span> in <em>Proceedings of the fourteenth international conference on artificial intelligence and statistics</em>, G. Gordon, D. Dunson, and M. Dudik, Eds., in Proceedings of machine learning research, vol. 15. Fort Lauderdale, FL, USA: PMLR, 2011, pp. 627–635. doi: <a href="https://doi.org/10.48550/arXiv.1011.0686">10.48550/arXiv.1011.0686</a>.</div>
+  </div>
+  <div id="ref-lu2025onpolicy" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[28] </div><div class="csl-right-inline">K. Lu and Thinking Machines Lab, <span>“On-policy distillation,”</span> <em>Thinking Machines Lab: Connectionism</em>, Oct. 2025, doi: <a href="https://doi.org/10.64434/tml.20251026">10.64434/tml.20251026</a>.</div>
+  </div>
+  <div id="ref-zhao2026selfdistilled" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[29] </div><div class="csl-right-inline">S. Zhao <em>et al.</em>, <span>“Self-distilled reasoner: On-policy self-distillation for large language models.”</span> 2026. doi: <a href="https://doi.org/10.48550/arXiv.2601.18734">10.48550/arXiv.2601.18734</a>.</div>
+  </div>
+  <div id="ref-cursor2026composer25" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[30] </div><div class="csl-right-inline">C. Team, <span>“Introducing composer 2.5.”</span> Cursor Blog, May 18, 2026. Available: <a href="https://cursor.com/blog/composer-2-5">https://cursor.com/blog/composer-2-5</a></div>
+  </div>
+  <div id="ref-penaloza2026privileged" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[31] </div><div class="csl-right-inline">E. Penaloza, D. Vattikonda, N. Gontier, A. Lacoste, L. Charlin, and M. Caccia, <span>“Privileged information distillation for language models.”</span> 2026. Available: <a href="https://arxiv.org/abs/2602.04942">https://arxiv.org/abs/2602.04942</a></div>
+  </div>
+  <div id="ref-hubotter2026reinforcement" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[32] </div><div class="csl-right-inline">J. Hübotter <em>et al.</em>, <span>“Reinforcement learning via self-distillation.”</span> 2026. doi: <a href="https://doi.org/10.48550/arXiv.2601.20802">10.48550/arXiv.2601.20802</a>.</div>
+  </div>
+  <div id="ref-lee2023rlaif" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[33] </div><div class="csl-right-inline">H. Lee <em>et al.</em>, <span>“Rlaif: Scaling reinforcement learning from human feedback with ai feedback,”</span> 2023.</div>
+  </div>
+  <div id="ref-sharma2024critical" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[34] </div><div class="csl-right-inline">A. Sharma, S. Keh, E. Mitchell, C. Finn, K. Arora, and T. Kollar, <span>“A critical evaluation of AI feedback for aligning large language models,”</span> in <em>Advances in neural information processing systems (NeurIPS)</em>, 2024.</div>
+  </div>
+  <div id="ref-castricato2024suppressing" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[35] </div><div class="csl-right-inline">L. Castricato, N. Lile, S. Anand, H. Schoelkopf, S. Verma, and S. Biderman, <span>“Suppressing pink elephants with direct principle feedback.”</span> 2024. Available: <a href="https://arxiv.org/abs/2402.07896">https://arxiv.org/abs/2402.07896</a></div>
+  </div>
+  <div id="ref-yuan2025selfrewardinglanguagemodels" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[36] </div><div class="csl-right-inline">W. Yuan <em>et al.</em>, <span>“Self-rewarding language models,”</span> in <em>International conference on machine learning (ICML)</em>, 2024. Available: <a href="https://arxiv.org/abs/2401.10020">https://arxiv.org/abs/2401.10020</a></div>
+  </div>
+  <div id="ref-miranda2024hybrid" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[37] </div><div class="csl-right-inline">L. J. V. Miranda <em>et al.</em>, <span>“Hybrid preferences: Learning to route instances for human vs. <span>AI</span> feedback,”</span> pp. 7162–7200, July 2025, doi: <a href="https://doi.org/10.18653/v1/2025.acl-long.355">10.18653/v1/2025.acl-long.355</a>.</div>
+  </div>
+  <div id="ref-xu2025rlthf" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[38] </div><div class="csl-right-inline">Y. Xu <em>et al.</em>, <span>“RLTHF: Targeted human feedback for LLM alignment,”</span> in <em>International conference on machine learning (ICML)</em>, 2025. Available: <a href="https://arxiv.org/abs/2502.13417">https://arxiv.org/abs/2502.13417</a></div>
+  </div>
+  <div id="ref-teamolmo2025olmo3" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[39] </div><div class="csl-right-inline">T. Olmo <em>et al.</em>, <span>“Olmo 3.”</span> 2025. Available: <a href="https://arxiv.org/abs/2512.13961">https://arxiv.org/abs/2512.13961</a></div>
+  </div>
+  <div id="ref-bakouch2025smollm3" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[40] </div><div class="csl-right-inline">E. Bakouch <em>et al.</em>, <span>“<span class="nocase">SmolLM3: smol, multilingual, long-context reasoner</span>.”</span> <a href="https://huggingface.co/blog/smollm3" class="uri">https://huggingface.co/blog/smollm3</a>, 2025.</div>
+  </div>
+  <div id="ref-wang2024helpsteer" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[41] </div><div class="csl-right-inline"><span class="nocase">Z. Wang <em>et al.</em></span>, <span>“Helpsteer: Multi-attribute helpfulness dataset for steerlm,”</span> in <em>Proceedings of the 2024 conference of the north american chapter of the association for computational linguistics: Human language technologies (volume 1: Long papers)</em>, 2024, pp. 3371–3384.</div>
+  </div>
+  <div id="ref-wang2024helpsteer2" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[42] </div><div class="csl-right-inline">Z. Wang <em>et al.</em>, <span>“HelpSteer2: Open-source dataset for training top-performing reward models,”</span> <em>arXiv preprint arXiv:2406.08673</em>, 2024.</div>
+  </div>
+  <div id="ref-wang2024helpsteer2p" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[43] </div><div class="csl-right-inline">Z. Wang <em>et al.</em>, <span>“HelpSteer2-preference: Complementing ratings with preferences,”</span> in <em>International conference on learning representations (ICLR)</em>, 2025.</div>
+  </div>
+  <div id="ref-wang2025helpsteer3" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[44] </div><div class="csl-right-inline">Z. Wang <em>et al.</em>, <span>“HelpSteer3-preference: Open human-annotated preference data across diverse tasks and languages,”</span> <em>arXiv preprint arXiv:2505.11475</em>, 2025.</div>
+  </div>
+  <div id="ref-nvidia2025nemotron3nano" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[45] </div><div class="csl-right-inline">NVIDIA, <span>“Nemotron 3 nano: Open, efficient mixture-of-experts hybrid mamba-transformer model for agentic reasoning,”</span> NVIDIA, Technical Report, 2025. Available: <a href="https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3-Nano-Technical-Report.pdf">https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3-Nano-Technical-Report.pdf</a></div>
+  </div>
+  <div id="ref-wang2025nemotron" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[46] </div><div class="csl-right-inline"><span class="nocase">B. Wang <em>et al.</em></span>, <span>“Nemotron-cascade: Scaling cascaded reinforcement learning for general-purpose reasoning models,”</span> <em>arXiv preprint arXiv:2512.13607</em>, 2025.</div>
+  </div>
+  <div id="ref-bercovich2025llamanemotron" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[47] </div><div class="csl-right-inline"><span class="nocase">A. Bercovich, I. Levy, I. Golan, <em>et al.</em></span>, <span>“Llama‑nemotron: Efficient reasoning models,”</span> <em>arXiv preprint arXiv:2505.00949</em>, 2025.</div>
+  </div>
+  <div id="ref-bai2022constitutional" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[48] </div><div class="csl-right-inline"><span class="nocase">Y. Bai <em>et al.</em></span>, <span>“Constitutional ai: Harmlessness from ai feedback,”</span> <em>arXiv preprint arXiv:2212.08073</em>, 2022.</div>
+  </div>
+  <div id="ref-wang2023large" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[49] </div><div class="csl-right-inline">P. Wang <em>et al.</em>, <span>“Large language models are not fair evaluators,”</span> in <em>Annual meeting of the association for computational linguistics (ACL)</em>, 2024.</div>
+  </div>
+  <div id="ref-panickssery2024llm" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[50] </div><div class="csl-right-inline">A. Panickssery, S. Bowman, and S. Feng, <span>“Llm evaluators recognize and favor their own generations,”</span> <em>Advances in Neural Information Processing Systems</em>, 2024.</div>
+  </div>
+  <div id="ref-wang2023shepherd" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[51] </div><div class="csl-right-inline">T. Wang <em>et al.</em>, <span>“Shepherd: A critic for language model generation,”</span> <em>arXiv preprint arXiv:2308.04592</em>, 2023.</div>
+  </div>
+  <div id="ref-ke2023critiquellm" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[52] </div><div class="csl-right-inline"><span class="nocase">P. Ke <em>et al.</em></span>, <span>“CritiqueLLM: Towards an informative critique generation model for evaluation of large language model generation,”</span> in <em>Annual meeting of the association for computational linguistics (ACL)</em>, 2024.</div>
+  </div>
+  <div id="ref-li2023generative" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[53] </div><div class="csl-right-inline">J. Li, S. Sun, W. Yuan, R.-Z. Fan, H. Zhao, and P. Liu, <span>“Generative judge for evaluating alignment,”</span> in <em>International conference on learning representations (ICLR)</em>, 2024.</div>
+  </div>
+  <div id="ref-kim2023prometheus" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[54] </div><div class="csl-right-inline"><span class="nocase">S. Kim <em>et al.</em></span>, <span>“Prometheus: Inducing fine-grained evaluation capability in language models,”</span> in <em>The twelfth international conference on learning representations</em>, 2024.</div>
+  </div>
+  <div id="ref-kim2024prometheus" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[55] </div><div class="csl-right-inline">S. Kim <em>et al.</em>, <span>“Prometheus 2: An open source language model specialized in evaluating other language models,”</span> in <em>Conference on empirical methods in natural language processing (EMNLP)</em>, 2024.</div>
+  </div>
+  <div id="ref-lee2024prometheus" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[56] </div><div class="csl-right-inline">S. Lee, S. Kim, S. Park, G. Kim, and M. Seo, <span>“Prometheus-vision: Vision-language model as a judge for fine-grained evaluation,”</span> in <em>Findings of the association for computational linguistics ACL 2024</em>, 2024, pp. 11286–11315.</div>
+  </div>
+  <div id="ref-brown2024large" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[57] </div><div class="csl-right-inline">B. Brown <em>et al.</em>, <span>“Large language monkeys: Scaling inference compute with repeated sampling,”</span> <em>arXiv preprint arXiv:2407.21787</em>, 2024.</div>
+  </div>
+  <div id="ref-zhao2025sample" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[58] </div><div class="csl-right-inline">E. Zhao, P. Awasthi, and S. Gollapudi, <span>“Sample, scrutinize and scale: Effective inference-time search by scaling verification,”</span> in <em>International conference on machine learning (ICML)</em>, 2025.</div>
+  </div>
+  <div id="ref-kalra2025verdict" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[59] </div><div class="csl-right-inline">N. Kalra and L. Tang, <span>“Verdict: A library for scaling judge-time compute,”</span> <em>arXiv preprint arXiv:2502.18018</em>, 2025.</div>
+  </div>
+  <div id="ref-madaan2023self" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[60] </div><div class="csl-right-inline"><span class="nocase">A. Madaan <em>et al.</em></span>, <span>“Self-refine: Iterative refinement with self-feedback,”</span> <em>Advances in Neural Information Processing Systems</em>, 2023.</div>
+  </div>
+  <div id="ref-pace2024west" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[61] </div><div class="csl-right-inline">A. Pace, J. Mallinson, E. Malmi, S. Krause, and A. Severyn, <span>“West-of-n: Synthetic preference generation for improved reward modeling,”</span> <em>arXiv preprint arXiv:2401.12086</em>, 2024.</div>
+  </div>
+  <div id="ref-wu2024meta" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[62] </div><div class="csl-right-inline">T. Wu <em>et al.</em>, <span>“Meta-rewarding language models: Self-improving alignment with llm-as-a-meta-judge,”</span> <em>arXiv preprint arXiv:2407.19594</em>, 2024.</div>
+  </div>
+  <div id="ref-sun2024salmon" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[63] </div><div class="csl-right-inline">Z. Sun <em>et al.</em>, <span>“<span>SALMON</span>: Self-alignment with principle-following reward models,”</span> in <em>The twelfth international conference on learning representations</em>, 2024. Available: <a href="https://openreview.net/forum?id=xJbsmB8UMx">https://openreview.net/forum?id=xJbsmB8UMx</a></div>
+  </div>
+  <div id="ref-mahan2024generative" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[64] </div><div class="csl-right-inline">D. Mahan <em>et al.</em>, <span>“Generative reward models,”</span> 2024, Available: <a href="https://www.synthlabs.ai/pdf/Generative_Reward_Models.pdf">https://www.synthlabs.ai/pdf/Generative_Reward_Models.pdf</a></div>
+  </div>
+  <div id="ref-openai2024modelspec" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[65] </div><div class="csl-right-inline">OpenAI, <span>“Introducing the model spec.”</span> May 2024. Available: <a href="https://openai.com/index/introducing-the-model-spec/">https://openai.com/index/introducing-the-model-spec/</a></div>
+  </div>
+  <div id="ref-guan2024deliberative" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[66] </div><div class="csl-right-inline"><span class="nocase">M. Y. Guan <em>et al.</em></span>, <span>“Deliberative alignment: Reasoning enables safer language models,”</span> <em>arXiv preprint arXiv:2412.16339</em>, 2024.</div>
+  </div>
+  <div id="ref-Anthropic2023ClaudesConstitution" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[67] </div><div class="csl-right-inline">Anthropic, <span>“Claude’s constitution.”</span> Accessed: Feb. 07, 2024. [Online]. Available: <a href="https://www.anthropic.com/news/claudes-constitution">https://www.anthropic.com/news/claudes-constitution</a></div>
+  </div>
+  <div id="ref-ganguli2023" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[68] </div><div class="csl-right-inline"><span class="nocase">D. Ganguli <em>et al.</em></span>, <span>“Collective constitutional <span>AI</span>: <span>A</span>ligning a language model with public input.”</span> Anthropic, 2023.</div>
+  </div>
+  <div id="ref-Huang2024cai" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[69] </div><div class="csl-right-inline">S. Huang <em>et al.</em>, <span>“Constitutional AI recipe,”</span> <em>Hugging Face Blog</em>, 2024.</div>
+  </div>
+  <div id="ref-lambert2024self" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[70] </div><div class="csl-right-inline">N. Lambert, H. Schoelkopf, A. Gokaslan, L. Soldaini, V. Pyatkin, and L. Castricato, <span>“Self-directed synthetic dialogues and revisions technical report,”</span> <em>arXiv preprint arXiv:2407.18421</em>, 2024.</div>
+  </div>
+  <div id="ref-sun2023principledriven" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[71] </div><div class="csl-right-inline">Z. Sun <em>et al.</em>, <span>“Principle-driven self-alignment of language models from scratch with minimal human supervision,”</span> in <em>Thirty-seventh conference on neural information processing systems</em>, 2023. Available: <a href="https://openreview.net/forum?id=p40XRfBX96">https://openreview.net/forum?id=p40XRfBX96</a></div>
+  </div>
+  <div id="ref-glaese2022improving" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[72] </div><div class="csl-right-inline"><span class="nocase">A. Glaese <em>et al.</em></span>, <span>“Improving alignment of dialogue agents via targeted human judgements,”</span> <em>arXiv preprint arXiv:2209.14375</em>, 2022.</div>
+  </div>
+  <div id="ref-liu2025inference" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[73] </div><div class="csl-right-inline">Z. Liu <em>et al.</em>, <span>“Inference-time scaling for generalist reward modeling,”</span> <em>arXiv preprint arXiv:2504.02495</em>, 2025.</div>
+  </div>
+  <div id="ref-franken2024self" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[74] </div><div class="csl-right-inline">J.-P. Fränken, E. Zelikman, R. Rafailov, K. Gandhi, T. Gerstenberg, and N. Goodman, <span>“Self-supervised alignment with mutual information: Learning to follow principles without preference labels,”</span> <em>Advances in Neural Information Processing Systems</em>, 2024.</div>
+  </div>
+  <div id="ref-gunjal2025rubrics" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[75] </div><div class="csl-right-inline">A. Gunjal <em>et al.</em>, <span>“Rubrics as rewards: Reinforcement learning beyond verifiable domains.”</span> 2025. doi: <a href="https://doi.org/10.48550/arXiv.2507.17746">10.48550/arXiv.2507.17746</a>.</div>
+  </div>
+  <div id="ref-viswanathan2025checklists" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[76] </div><div class="csl-right-inline">V. Viswanathan <em>et al.</em>, <span>“Checklists are better than reward models for aligning language models.”</span> 2025. doi: <a href="https://doi.org/10.48550/arXiv.2507.18624">10.48550/arXiv.2507.18624</a>.</div>
+  </div>
+  <div id="ref-rezaei2025onlinerubrics" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[77] </div><div class="csl-right-inline">M. Rezaei <em>et al.</em>, <span>“Online rubrics elicitation from pairwise comparisons.”</span> 2025. doi: <a href="https://doi.org/10.48550/arXiv.2510.07284">10.48550/arXiv.2510.07284</a>.</div>
+  </div>
+  <div id="ref-liu2025openrubrics" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[78] </div><div class="csl-right-inline">T. Liu <em>et al.</em>, <span>“OpenRubrics: Towards scalable synthetic rubric generation for reward modeling and LLM alignment.”</span> 2025. doi: <a href="https://doi.org/10.48550/arXiv.2510.07743">10.48550/arXiv.2510.07743</a>.</div>
+  </div>
+  <div id="ref-he2025advancedif" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[79] </div><div class="csl-right-inline">Y. He <em>et al.</em>, <span>“AdvancedIF: Rubric-based benchmarking and reinforcement learning for advancing LLM instruction following.”</span> 2025. doi: <a href="https://doi.org/10.48550/arXiv.2511.10507">10.48550/arXiv.2511.10507</a>.</div>
+  </div>
+  <div id="ref-shao2025drtulu" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[80] </div><div class="csl-right-inline">R. Shao <em>et al.</em>, <span>“DR tulu: Reinforcement learning with evolving rubrics for deep research.”</span> 2025. doi: <a href="https://doi.org/10.48550/arXiv.2511.19399">10.48550/arXiv.2511.19399</a>.</div>
+  </div>
+  <div id="ref-sharma2025researchrubrics" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[81] </div><div class="csl-right-inline">M. Sharma <em>et al.</em>, <span>“ResearchRubrics: A benchmark of prompts and rubrics for evaluating deep research agents.”</span> 2025. doi: <a href="https://doi.org/10.48550/arXiv.2511.07685">10.48550/arXiv.2511.07685</a>.</div>
+  </div>
+  <div id="ref-ruan2025expertlongbench" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[82] </div><div class="csl-right-inline">J. Ruan <em>et al.</em>, <span>“ExpertLongBench: Benchmarking language models on expert-level long-form generation tasks with structured checklists.”</span> 2025. doi: <a href="https://doi.org/10.48550/arXiv.2506.01241">10.48550/arXiv.2506.01241</a>.</div>
+  </div>
+  </div>

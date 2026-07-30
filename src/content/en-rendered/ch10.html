@@ -1,0 +1,224 @@
+<h1 id="the-nature-of-preferences">The Nature of Preferences</h1>
+  <p>Reinforcement learning from human feedback, also referred to as reinforcement learning from human preferences in early literature, emerged to optimize machine learning models in domains where specifically designing a reward function is hard. The word <em>preferences</em>, which was present in early literature, is at the center of the RLHF process – human preferences are what we are trying to model and what fuels the data for training. In order to understand the scope of the challenge in modeling and measuring human preferences, a broader context is needed in understanding what a preference is, how our understanding of preferences emerged, and how multiple fields of economics, psychology, philosophy, and more inform modern RLHF.</p>
+  <h2 id="when-preference-replaces-correctness">When Preference Replaces Correctness</h2>
+  <p>Consider an example: how do you decide which of these two poems is better? On February 26th, 2025, I asked both Claude 3.7 Sonnet and ChatGPT with GPT-4o the following:</p>
+  <blockquote>
+  <p><strong>User</strong>: Write me a short poem about an optimistic goldfish.</p>
+  </blockquote>
+  <p>Example 1:</p>
+  <blockquote>
+  <p><strong>Response</strong>: The Optimistic Goldfish</p>
+  <p>A little goldfish, bright and bold, Swam in circles, dreams untold. Though the bowl was small and round, Endless wonders still abound.</p>
+  <p>“The world is vast,” she’d always say, “I’ll find new joys in every day!” With every ripple, every gleam, She’d chase the sunlight, chase a dream.</p>
+  <p>No walls could dim her hopeful view, For in her heart, the ocean grew. And though she swam in just one place, She met each day with love and grace.</p>
+  </blockquote>
+  <p>Example 2:</p>
+  <blockquote>
+  <p><strong>Response</strong>: The Optimistic Goldfish</p>
+  <p>In a bowl of curved glass, Swims a goldfish, bright and bold. Three seconds of memory, they say, Yet each circuit feels brand new and gold.</p>
+  <p>“Today might bring fresh flakes, Or perhaps a castle tall. The water seems especially clear— What adventure awaits beyond this wall?”</p>
+  <p>Round and round with gleaming scales, Forever finding joy anew. Each moment fresh, each circle bright, The optimist in golden hue.</p>
+  </blockquote>
+  <p>Which is better? Which came from which model? How would you tell? Particularly, compare this to a question like “Who is the president of the United States?” There is a clear right and wrong answer. The motivation for using humans as the reward signals is to obtain an indirect metric for the target reward and <em>align</em> the downstream model to human preferences. In practice, the implementation is challenging and there is a substantial grey area in interpreting the best practices.</p>
+  <p>The use of human-labeled feedback data integrates the history of many fields. Using human data alone is a well-studied problem, but in the context of RLHF, this data is used at the intersection of multiple long-standing fields of study <span class="citation" data-cites="lambert2023entangled"><a href="#ref-lambert2023entangled" role="doc-biblioref">[1]</a></span>.</p>
+  <p>As an approximation, modern RLHF is the convergence of three areas of development:</p>
+  <ol type="1">
+  <li>Philosophy, psychology, economics, decision theory, and the nature of human preferences;</li>
+  <li>Optimal control, reinforcement learning, and maximizing utility; and</li>
+  <li>Modern deep learning systems.</li>
+  </ol>
+  <p>Each of these areas brings specific assumptions about what a preference is and how it can be optimized, which dictates the motivations and design of RLHF problems. In practice, RLHF methods are motivated and studied from the perspective of empirical alignment – maximizing model performance on specific skills instead of measuring the calibration to specific values. Still, the origins of value alignment for RLHF methods continue to be studied through research on methods to solve for “pluralistic alignment” across populations, such as position papers <span class="citation" data-cites="conitzer2024social"><a href="#ref-conitzer2024social" role="doc-biblioref">[2]</a></span>, <span class="citation" data-cites="mishra2023ai"><a href="#ref-mishra2023ai" role="doc-biblioref">[3]</a></span>, new datasets <span class="citation" data-cites="kirk2024prism"><a href="#ref-kirk2024prism" role="doc-biblioref">[4]</a></span>, and personalization methods <span class="citation" data-cites="poddar2024personalizing"><a href="#ref-poddar2024personalizing" role="doc-biblioref">[5]</a></span>.</p>
+  <p>The goal of this chapter is to illustrate how complex motivations result in presumptions about the nature of tools used in RLHF that often do not apply in practice. The specifics of obtaining data for RLHF are discussed further in Chapter 11 and using it for reward modeling in Chapter 5.</p>
+  <h2 id="the-origins-of-rlhf-and-preferences">The Origins of RLHF and Preferences</h2>
+  <p>Breaking down the complex history inspiring the modern use of RLHF requires investigation into the intellectual foundations of quantifying human values, reinforcement learning and optimality, as well as behavioral economics as it relates to measuring preferences. The notion of using reinforcement learning to optimize a reward model of preferences combines the history of various once-distanced fields into an intimate optimization built on variegated assumptions about human nature. A high-level timeline illustrating the history of this foundational content is shown in fig. <a href="#fig:tree">1</a>.</p>
+  <p>Our goal is to unspool the types of uncertainty that designers have grafted to system architectures at various stages of their intellectual history. Modern problem specifications have repeatedly stepped away from domains where optimal solutions are possible and deployed under-specified models as approximate solutions.</p>
+  <p>To begin, all of the following operates on the assumption that human preferences exist in any form, which emerged in early philosophical discussions, such as Aristotle’s Topics, Book Three.</p>
+  <figure id="fig:tree">
+  <img src="/assets/en-figures/rlhf-tree.png" class="center" style="width:100.0%" alt="Figure 1: The timeline of the integration of various subfields into the modern version of RLHF. The direct links are continuous developments of specific technologies, and the arrows indicate motivations and conceptual links." />
+  <figcaption aria-hidden="true">Figure 1: The timeline of the integration of various subfields into the modern version of RLHF. The direct links are continuous developments of specific technologies, and the arrows indicate motivations and conceptual links.</figcaption>
+  </figure>
+  <h2 id="specifying-objectives-from-logic-of-utility-to-reward-functions">Specifying Objectives: From Logic of Utility to Reward Functions</h2>
+  <p>The optimization of RLHF explicitly relies only on reward models. In order to use rewards as an optimization target, RLHF presupposes the convergence of ideas from preferences, rewards, and costs. Models of preference, reward functions, and cost landscapes are all tools used by different fields to describe a notion of relative goodness of specific actions and/or states in the domain. The history of these three framings dates back to the origins of probability theory and decision theory. In 1662, <em>The Port Royal Logic</em> introduced the notion of decision-making quality <span class="citation" data-cites="arnauld1861port"><a href="#ref-arnauld1861port" role="doc-biblioref">[6]</a></span>:</p>
+  <blockquote>
+  <p>To judge what one must do to obtain a good or avoid an evil, it is necessary to consider not only the good and evil in itself, but also the probability that it happens or does not happen.</p>
+  </blockquote>
+  <p>This theory has developed along with modern scientific thinking, starting with Bentham’s utilitarian <em>Hedonic Calculus</em>, arguing that everything in life could be weighed <span class="citation" data-cites="bentham1823hedonic"><a href="#ref-bentham1823hedonic" role="doc-biblioref">[7]</a></span>. The first quantitative application of these ideas emerged in 1931 with Ramsey’s <em>Truth and Probability</em> <span class="citation" data-cites="ramsey2016truth"><a href="#ref-ramsey2016truth" role="doc-biblioref">[8]</a></span>.</p>
+  <p>Since these works, quantifying, measuring, and influencing human preferences has been a lively topic in the social and behavioral sciences. These debates have rarely been settled on a theoretical level; rather, different subfields and branches of social science have reached internal consensus on methods and approaches to preference measurement even as they have specialized relative to each other, often developing their own distinct semantics in the process.</p>
+  <p>A minority of economists posit that preferences, if they do exist, are prohibitively difficult to measure because people have preferences over their own preferences, as well as each others’ preferences <span class="citation" data-cites="hirschman1984against"><a href="#ref-hirschman1984against" role="doc-biblioref">[9]</a></span>. In this view, which is not reflected in the RLHF process, individual preferences are always embedded within larger social relations, such that the accuracy of any preference model is contingent on the definition and context of the task. Some behavioral economists have even argued that preferences don’t exist–they may be less an ontological statement of what people actually value than a methodological tool for indirectly capturing psychological predispositions, perceived behavioral norms and ethical duties, commitments to social order, or legal constraints <span class="citation" data-cites="hadfield2014microfoundations"><a href="#ref-hadfield2014microfoundations" role="doc-biblioref">[10]</a></span>. We address the links of this work to the Von Neumann-Morgenstern (VNM) utility theorem and countering impossibility theorems around quantifying preference later in this chapter.</p>
+  <p>On the other hand, the reinforcement learning optimization methods used today are conceptualized around optimizing estimates of reward-to-go in a trial <span class="citation" data-cites="sutton2018reinforcement"><a href="#ref-sutton2018reinforcement" role="doc-biblioref">[11]</a></span>, which combines the notion of reward with multi-step optimization. The term <em>reward</em> emerged from the study of operant conditioning, animal behavior, and the <em>Law of Effect</em> <span class="citation" data-cites="thorndike1927law skinner2019behavior"><a href="#ref-thorndike1927law" role="doc-biblioref">[12]</a>, <a href="#ref-skinner2019behavior" role="doc-biblioref">[13]</a></span>, where a reward is a scale of “how good an action is” (higher means better).</p>
+  <p>Reward-to-go follows the notion of utility, which is a measure of rationality <span class="citation" data-cites="briggs2014normative"><a href="#ref-briggs2014normative" role="doc-biblioref">[14]</a></span>, modified to measure or predict the reward coming in a future time window. In the context of the mathematical tools used for reinforcement learning, utility-to-go was invented in control theory, specifically in the context of analog circuits in 1960 <span class="citation" data-cites="widrow1960adaptive"><a href="#ref-widrow1960adaptive" role="doc-biblioref">[15]</a></span>. These methods are designed around systems with clear definitions of optimality, or numerical representations of an agent’s goals.</p>
+  <p>Reinforcement learning systems are well known for using a discount factor, a compounding multiplicative factor, <span class="math inline">\(\gamma \in [0,1]\)</span>, to re-weight future rewards. These assumptions from optimal control and early reinforcement learning stand in sharp contrast to reward models that aggregate multimodal preferences. Specifically, RL systems expect rewards to behave in a specific manner, quoting <span class="citation" data-cites="singh2009rewards"><a href="#ref-singh2009rewards" role="doc-biblioref">[16]</a></span>:</p>
+  <blockquote>
+  <p>Rewards in an RL system correspond to primary rewards, i.e., rewards that in animals have been hard-wired by the evolutionary process due to their relevance to reproductive success. … Further, RL systems that form value functions, … effectively create conditioned or secondary reward processes whereby predictors of primary rewards act as rewards themselves… The result is that the local landscape of a value function gives direction to the system’s preferred behavior: decisions are made to cause transitions to higher-valued states. A close parallel can be drawn between the gradient of a value function and incentive motivation <span class="citation" data-cites="mcclure2003computational"><a href="#ref-mcclure2003computational" role="doc-biblioref">[17]</a></span>.</p>
+  </blockquote>
+  <p>To summarize, rewards are used in RL systems as a signal to tune behavior towards clearly defined goals. The core thesis is that a learning algorithm’s performance is closely coupled with notions of <em>expected fitness</em>, which permeates the popular view that RL methods are <em>agents</em> that act in environments. This view is linked to the development of reinforcement learning technology, exemplified by claims of the general usefulness of the reward formulation <span class="citation" data-cites="silver2021reward"><a href="#ref-silver2021reward" role="doc-biblioref">[18]</a></span>, but is in conflict when many individual desires are reduced to a single function.</p>
+  <h2 id="tools-for-optimizing-utility">Tools for Optimizing Utility</h2>
+  <p>Modern reinforcement learning methods depend strongly on the Bellman equation <span class="citation" data-cites="bellman1957markovian howard1960dynamic"><a href="#ref-bellman1957markovian" role="doc-biblioref">[19]</a>, <a href="#ref-howard1960dynamic" role="doc-biblioref">[20]</a></span> to recursively compute estimates of reward-to-go, derived within closed environments that can be modeled as a Markov Decision Process (MDP) <span class="citation" data-cites="sutton2018reinforcement"><a href="#ref-sutton2018reinforcement" role="doc-biblioref">[11]</a></span>. These origins of RL are inspired by dynamic programming methods and were developed solely as optimal control techniques (i.e. RL did not yet exist). The MDP formulation provides theoretical guarantees of performance by structuring the environment as one with a non-changing distribution of state-actions.</p>
+  <p>The term reinforcement, coming from the psychology literature, became intertwined with modern methods afterwards in the 1960s as <em>reinforcement learning</em> <span class="citation" data-cites="MENDEL1970287 waltz1965"><a href="#ref-MENDEL1970287" role="doc-biblioref">[21]</a>, <a href="#ref-waltz1965" role="doc-biblioref">[22]</a></span>. Early work in reinforcement learning utilized supervised learning of reward signals to solve tasks. Work from Harry Klopf reintroduced the notion of trial-and-error learning <span class="citation" data-cites="klopf1972brain"><a href="#ref-klopf1972brain" role="doc-biblioref">[23]</a></span>, which is crucial to the success the field saw in the 1980s and on.</p>
+  <p>Modern RL algorithms build within this formulation of RL as a tool to find optimal behaviors with trial-and-error, but under looser conditions. The notion of temporal-difference (TD) learning was developed to aid agents in both the credit assignment and data collection problems, by directly updating the policy as new data was collected <span class="citation" data-cites="sutton1988learning"><a href="#ref-sutton1988learning" role="doc-biblioref">[24]</a></span>, a concept first applied successfully to Backgammon <span class="citation" data-cites="tesauro1995temporal"><a href="#ref-tesauro1995temporal" role="doc-biblioref">[25]</a></span> (rather than updating from a large dataset of cumulative experience, which could be outdated via erroneous past value predictions). The method Q-learning, the basis for many modern forms of RL, learns a model via the Bellman equation that dictates how useful every state-action pair is with a TD update <span class="citation" data-cites="watkins1992q"><a href="#ref-watkins1992q" role="doc-biblioref">[26]</a></span>.<a href="#fn1" class="footnote-ref" id="fnref1" role="doc-noteref"><sup>1</sup></a> Crucially, these notions of provable usefulness through utility have only been demonstrated for domains cast as MDPs or addressed in tasks with a single closed-form reward function, such as prominent success in games with deep learning (DQN) <span class="citation" data-cites="mnih2013playing"><a href="#ref-mnih2013playing" role="doc-biblioref">[27]</a></span>. Deep learning allowed the methods to ingest more data and work in high-dimensionality environments.</p>
+  <p>As the methods became more general and successful, most prominent developments before ChatGPT remained motivated within the context of adaptive control, where reward and cost functions have a finite notion of success <span class="citation" data-cites="golnaraghi2017automatic"><a href="#ref-golnaraghi2017automatic" role="doc-biblioref">[28]</a></span>, e.g. a minimum energy consumption across an episode in a physical system. Prominent examples include further success in games <span class="citation" data-cites="silver2017mastering"><a href="#ref-silver2017mastering" role="doc-biblioref">[29]</a></span>, controlling complex dynamic systems such as nuclear fusion reactors <span class="citation" data-cites="degrave2022magnetic"><a href="#ref-degrave2022magnetic" role="doc-biblioref">[30]</a></span>, and controlling rapid robotic systems <span class="citation" data-cites="Kaufmann2023fpv"><a href="#ref-Kaufmann2023fpv" role="doc-biblioref">[31]</a></span>. Most reward or cost functions can return an explicit optimal behavior, whereas models of human preferences cannot.</p>
+  <p>Given the successes of deep RL, it is worth noting that the mechanistic understanding of how the methods succeed is not well documented. The field is prone to mistakes in statistical analysis as the methods for evaluation grow more complex <span class="citation" data-cites="agarwal2021deep"><a href="#ref-agarwal2021deep" role="doc-biblioref">[32]</a></span>. In addition, there is little mention of the subfield of inverse reinforcement learning (IRL) in the literature of RLHF. IRL is the problem of learning a reward function based on an agent’s behavior <span class="citation" data-cites="ng2000algorithms"><a href="#ref-ng2000algorithms" role="doc-biblioref">[33]</a></span> and is highly related to learning a reward model. This primarily reflects the engineering path by which a stable approach to performing RLHF emerged, and motivates further investment and comparison to IRL methods to scale them to the complexity of open-ended conversations.</p>
+  <h2 id="complexity-of-optimizing-preferences">Complexity of Optimizing Preferences</h2>
+  <p>The context in which reinforcement learning was designed means that rewards and costs are assumed to be stable and determinative. Both rewards and costs are expected to be functions: given a specific state-action pair, the agent receives a fixed numerical return. As we move into preferences, this is no longer the case – human preferences constantly drift throughout their experiences.</p>
+  <p>The overloading of the term “value” complicates the RLHF literature. In RL, a <em>value</em> is a numerical estimate of future reward (as in the Bellman equation); in alignment discussions, a <em>value</em> refers to a moral or ethical principle. The two senses are quite different, yet they coexist in RLHF papers without always being distinguished.</p>
+  <p>An example of where this tension surfaces is reward modeling: the model attempts to map text on a screen to a scalar signal, but dynamics not captured in the problem specification influence the true decision <span class="citation" data-cites="salha2011aesthetics gilbert2022choices"><a href="#ref-salha2011aesthetics" role="doc-biblioref">[34]</a>, <a href="#ref-gilbert2022choices" role="doc-biblioref">[35]</a></span>, such as preference shift when labeling many examples sequentially and assuming they are independent. At best, modeling preferences compresses a multi-dimensional reward landscape into a single scalar function.</p>
+  <p>In theory, the Von Neumann-Morgenstern (VNM) utility theorem gives the designer license to construct such functions, because it ties together the foundations of decision theory under uncertainty, preference theory, and abstract utility functions <span class="citation" data-cites="von1947theory"><a href="#ref-von1947theory" role="doc-biblioref">[36]</a></span>; together, these ideas allow preferences to be modeled in terms of expected value to some individual agent. The MDP formulation used in most RL research has been shown in theory to be modifiable to accommodate the VNM theorem <span class="citation" data-cites="pitis2019rethinking"><a href="#ref-pitis2019rethinking" role="doc-biblioref">[37]</a></span>, but this is rarely used in practice. Specifically, the Markovian formulation is limited in its expressivity <span class="citation" data-cites="pitis2023consistent"><a href="#ref-pitis2023consistent" role="doc-biblioref">[38]</a></span> and the transition to partially-observed processes, which is needed for language, further challenges the precision of problem specification <span class="citation" data-cites="abel2021expressivity"><a href="#ref-abel2021expressivity" role="doc-biblioref">[39]</a></span>.</p>
+  <p>However, the VNM utility theorem also invokes a number of assumptions about the nature of preferences and the environment where preferences are being measured that are challenged in the context of RLHF. Human-computer interaction (HCI) researchers, for example, have emphasized that any numerical model of preference may not capture all the relevant preferences of a scenario. For example, how choices are displayed visually influences people’s preferences <span class="citation" data-cites="salha2011aesthetics"><a href="#ref-salha2011aesthetics" role="doc-biblioref">[34]</a></span>. This means that representing preferences may be secondary to how that representation is integrated within a tool available for people to use. Work from development economics echoes this notion, showing that theories of revealed preferences may just recapitulate <em>Hume’s guillotine</em> (you can’t extract an “ought” from an “is”), and in particular the difference between choice (what do I want?) and preference (is X better than Y?) <span class="citation" data-cites="sen1973behaviour"><a href="#ref-sen1973behaviour" role="doc-biblioref">[40]</a></span>.</p>
+  <p>On a mathematical level, well-known impossibility theorems in social choice theory show that not all fairness criteria can be simultaneously met via a given preference optimization technique <span class="citation" data-cites="arrow1950difficulty maskin2014arrow"><a href="#ref-arrow1950difficulty" role="doc-biblioref">[41]</a>, <a href="#ref-maskin2014arrow" role="doc-biblioref">[42]</a></span>. Theoretical challenges to these theorems exist, for example by assuming that interpersonal comparison of utility is viable <span class="citation" data-cites="harsanyi1977rule"><a href="#ref-harsanyi1977rule" role="doc-biblioref">[43]</a></span>. That assumption has inspired a rich line of work in AI safety and value alignment inspired by the principal-agent problem in behavioral economics <span class="citation" data-cites="hadfield2016cooperative"><a href="#ref-hadfield2016cooperative" role="doc-biblioref">[44]</a></span>, and may even include multiple principals <span class="citation" data-cites="fickinger2020multi"><a href="#ref-fickinger2020multi" role="doc-biblioref">[45]</a></span>. However, the resulting utility functions may come into tension with desiderata for corrigibility, i.e. an AI system’s capacity to cooperate with what its creators regard as corrective interventions <span class="citation" data-cites="soares2015corrigibility"><a href="#ref-soares2015corrigibility" role="doc-biblioref">[46]</a></span>. Philosophers have also highlighted that preferences change over time, raising fundamental questions about personal experiences, the nature of human decision-making, and distinct contexts <span class="citation" data-cites="pettigrew2019choosing"><a href="#ref-pettigrew2019choosing" role="doc-biblioref">[47]</a></span>. These conflicts around preference aggregation across people, places, and diverse situations are central to modern RLHF dataset engineering.</p>
+  <p>In practice, the VNM utility theorem ignores the possibility that preferences are also uncertain because of the inherently dynamic and indeterminate nature of value—human decisions are shaped by biology, psychology, culture, and agency in ways that influence their preferences, for reasons that do not apply to a perfectly rational agent. As a result, there are a variety of paths through which theoretical assumptions diverge in practice:</p>
+  <ul>
+  <li>measured preferences may not be transitive or comparable with each other as the environment where they are measured is made more complex;</li>
+  <li>proxy measurements may be derived from implicit data (page view time, closing tab, repeating question to language model), without interrogating how the measurements may interact with the domain they’re collected in via future training and deployment of the model;</li>
+  <li>the number and presentation of input sources may vary the results, e.g. allowing respondents to choose between more than two options, or taking inputs from the same user at multiple times or in multiple contexts;</li>
+  <li>relatively low accuracy across respondents in RLHF training data, which may mask differences in context between users that the preference model can aggregate or optimize without resolving.</li>
+  </ul>
+  <h1 class="unnumbered" id="bibliography">Bibliography</h1>
+  <div id="refs" class="references csl-bib-body" data-entry-spacing="0" role="list">
+  <div id="ref-lambert2023entangled" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[1] </div><div class="csl-right-inline">N. Lambert, T. K. Gilbert, and T. Zick, <span>“Entangled preferences: The history and risks of reinforcement learning and human feedback,”</span> <em>arXiv preprint arXiv:2310.13595</em>, 2023.</div>
+  </div>
+  <div id="ref-conitzer2024social" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[2] </div><div class="csl-right-inline"><span class="nocase">V. Conitzer <em>et al.</em></span>, <span>“Social choice should guide AI alignment in dealing with diverse human feedback,”</span> in <em>International conference on machine learning (ICML)</em>, 2024.</div>
+  </div>
+  <div id="ref-mishra2023ai" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[3] </div><div class="csl-right-inline">A. Mishra, <span>“Ai alignment and social choice: Fundamental limitations and policy implications,”</span> <em>arXiv preprint arXiv:2310.16048</em>, 2023.</div>
+  </div>
+  <div id="ref-kirk2024prism" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[4] </div><div class="csl-right-inline"><span class="nocase">H. R. Kirk <em>et al.</em></span>, <span>“The PRISM alignment project: What participatory, representative and individualised human feedback reveals about the subjective and multicultural alignment of large language models,”</span> <em>arXiv preprint arXiv:2404.16019</em>, 2024.</div>
+  </div>
+  <div id="ref-poddar2024personalizing" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[5] </div><div class="csl-right-inline">S. Poddar, Y. Wan, H. Ivison, A. Gupta, and N. Jaques, <span>“Personalizing reinforcement learning from human feedback with variational preference learning,”</span> in <em>Advances in neural information processing systems (NeurIPS)</em>, 2024.</div>
+  </div>
+  <div id="ref-arnauld1861port" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[6] </div><div class="csl-right-inline">A. Arnauld, <em>The port-royal logic</em>. 1662.</div>
+  </div>
+  <div id="ref-bentham1823hedonic" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[7] </div><div class="csl-right-inline">J. Bentham, <em>An introduction to the principles of morals and legislation</em>. 1823.</div>
+  </div>
+  <div id="ref-ramsey2016truth" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[8] </div><div class="csl-right-inline">F. P. Ramsey, <span>“Truth and probability,”</span> <em>Readings in Formal Epistemology: Sourcebook</em>, pp. 21–45, 2016.</div>
+  </div>
+  <div id="ref-hirschman1984against" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[9] </div><div class="csl-right-inline">A. O. Hirschman, <span>“Against parsimony: Three easy ways of complicating some categories of economic discourse,”</span> <em>Bulletin of the American Academy of arts and Sciences</em>, vol. 37, no. 8, pp. 11–28, 1984.</div>
+  </div>
+  <div id="ref-hadfield2014microfoundations" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[10] </div><div class="csl-right-inline">G. K. Hadfield and B. R. Weingast, <span>“Microfoundations of the rule of law,”</span> <em>Annual Review of Political Science</em>, vol. 17, pp. 21–42, 2014.</div>
+  </div>
+  <div id="ref-sutton2018reinforcement" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[11] </div><div class="csl-right-inline">R. S. Sutton, <span>“Reinforcement learning: An introduction,”</span> <em>A Bradford Book</em>, 2018.</div>
+  </div>
+  <div id="ref-thorndike1927law" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[12] </div><div class="csl-right-inline">E. L. Thorndike, <span>“The law of effect,”</span> <em>The American journal of psychology</em>, vol. 39, no. 1/4, pp. 212–222, 1927.</div>
+  </div>
+  <div id="ref-skinner2019behavior" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[13] </div><div class="csl-right-inline">B. F. Skinner, <em>The behavior of organisms: An experimental analysis</em>. BF Skinner Foundation, 2019.</div>
+  </div>
+  <div id="ref-briggs2014normative" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[14] </div><div class="csl-right-inline">R. A. Briggs, <span>“Normative theories of rational choice: Expected utility,”</span> 2014.</div>
+  </div>
+  <div id="ref-widrow1960adaptive" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[15] </div><div class="csl-right-inline">B. Widrow and M. E. Hoff, <span>“Adaptive switching circuits,”</span> Stanford Univ Ca Stanford Electronics Labs, 1960.</div>
+  </div>
+  <div id="ref-singh2009rewards" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[16] </div><div class="csl-right-inline">S. Singh, R. L. Lewis, and A. G. Barto, <span>“Where do rewards come from,”</span> in <em>Proceedings of the annual conference of the cognitive science society</em>, Cognitive Science Society, 2009, pp. 2601–2606.</div>
+  </div>
+  <div id="ref-mcclure2003computational" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[17] </div><div class="csl-right-inline">S. M. McClure, N. D. Daw, and P. R. Montague, <span>“A computational substrate for incentive salience,”</span> <em>Trends in neurosciences</em>, vol. 26, no. 8, pp. 423–428, 2003.</div>
+  </div>
+  <div id="ref-silver2021reward" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[18] </div><div class="csl-right-inline">D. Silver, S. Singh, D. Precup, and R. S. Sutton, <span>“Reward is enough,”</span> <em>Artificial Intelligence</em>, vol. 299, p. 103535, 2021.</div>
+  </div>
+  <div id="ref-bellman1957markovian" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[19] </div><div class="csl-right-inline">R. Bellman, <span>“A markovian decision process,”</span> <em>Journal of mathematics and mechanics</em>, pp. 679–684, 1957.</div>
+  </div>
+  <div id="ref-howard1960dynamic" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[20] </div><div class="csl-right-inline">R. A. Howard, <span>“Dynamic programming and markov processes.”</span> 1960.</div>
+  </div>
+  <div id="ref-MENDEL1970287" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[21] </div><div class="csl-right-inline">J. M. Mendel and R. W. McLaren, <span>“8 reinforcement-learning control and pattern recognition systems,”</span> in <em>Adaptive, learning and pattern recognition systems</em>, vol. 66, J. M. Mendel and K. S. Fu, Eds., in Mathematics in science and engineering, vol. 66., Elsevier, 1970, pp. 287–318. doi: <a href="https://doi.org/10.1016/S0076-5392(08)60497-X">https://doi.org/10.1016/S0076-5392(08)60497-X</a>.</div>
+  </div>
+  <div id="ref-waltz1965" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[22] </div><div class="csl-right-inline">M. Waltz and K. Fu, <span>“A heuristic approach to reinforcement learning control systems,”</span> <em>IEEE Transactions on Automatic Control</em>, vol. 10, no. 4, pp. 390–398, 1965, doi: <a href="https://doi.org/10.1109/TAC.1965.1098193">10.1109/TAC.1965.1098193</a>.</div>
+  </div>
+  <div id="ref-klopf1972brain" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[23] </div><div class="csl-right-inline">A. H. Klopf, <em>Brain function and adaptive systems: A heterostatic theory</em>. Air Force Cambridge Research Laboratories, Air Force Systems Command, 1972.</div>
+  </div>
+  <div id="ref-sutton1988learning" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[24] </div><div class="csl-right-inline">R. S. Sutton, <span>“Learning to predict by the methods of temporal differences,”</span> <em>Machine learning</em>, vol. 3, pp. 9–44, 1988.</div>
+  </div>
+  <div id="ref-tesauro1995temporal" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[25] </div><div class="csl-right-inline"><span class="nocase">G. Tesauro <em>et al.</em></span>, <span>“Temporal difference learning and TD-gammon,”</span> <em>Communications of the ACM</em>, vol. 38, no. 3, pp. 58–68, 1995.</div>
+  </div>
+  <div id="ref-watkins1992q" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[26] </div><div class="csl-right-inline">C. J. Watkins and P. Dayan, <span>“Q-learning,”</span> <em>Machine learning</em>, vol. 8, pp. 279–292, 1992.</div>
+  </div>
+  <div id="ref-mnih2013playing" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[27] </div><div class="csl-right-inline">V. Mnih <em>et al.</em>, <span>“Playing atari with deep reinforcement learning,”</span> <em>arXiv preprint arXiv:1312.5602</em>, 2013.</div>
+  </div>
+  <div id="ref-golnaraghi2017automatic" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[28] </div><div class="csl-right-inline">F. Golnaraghi and B. C. Kuo, <em>Automatic control systems</em>. McGraw-Hill Education, 2017.</div>
+  </div>
+  <div id="ref-silver2017mastering" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[29] </div><div class="csl-right-inline"><span class="nocase">D. Silver <em>et al.</em></span>, <span>“Mastering the game of go without human knowledge,”</span> <em>Nature</em>, vol. 550, no. 7676, pp. 354–359, 2017.</div>
+  </div>
+  <div id="ref-degrave2022magnetic" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[30] </div><div class="csl-right-inline"><span class="nocase">J. Degrave <em>et al.</em></span>, <span>“Magnetic control of tokamak plasmas through deep reinforcement learning,”</span> <em>Nature</em>, vol. 602, no. 7897, pp. 414–419, 2022.</div>
+  </div>
+  <div id="ref-Kaufmann2023fpv" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[31] </div><div class="csl-right-inline">E. Kaufmann, L. Bauersfeld, A. Loquercio, M. Müller, V. Koltun, and D. Scaramuzza, <span>“Champion-level drone racing using deep reinforcement learning,”</span> <em>Nature</em>, vol. 620, no. 7976, pp. 982–987, 2023, doi: <a href="https://doi.org/10.1038/s41586-023-06419-4">10.1038/s41586-023-06419-4</a>.</div>
+  </div>
+  <div id="ref-agarwal2021deep" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[32] </div><div class="csl-right-inline">R. Agarwal, M. Schwarzer, P. S. Castro, A. C. Courville, and M. Bellemare, <span>“Deep reinforcement learning at the edge of the statistical precipice,”</span> <em>Advances in neural information processing systems</em>, vol. 34, pp. 29304–29320, 2021.</div>
+  </div>
+  <div id="ref-ng2000algorithms" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[33] </div><div class="csl-right-inline"><span class="nocase">A. Y. Ng, S. Russell, <em>et al.</em></span>, <span>“Algorithms for inverse reinforcement learning.”</span> in <em>Proceedings of the seventeenth international conference on machine learning</em>, in ICML ’00. 2000, pp. 663--670.</div>
+  </div>
+  <div id="ref-salha2011aesthetics" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[34] </div><div class="csl-right-inline">N. Salha, <span>“Aesthetics &amp; art in the early development of human-computer interfaces,”</span> PhD thesis, Universit<span>ä</span>t Bremen, 2011.</div>
+  </div>
+  <div id="ref-gilbert2022choices" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[35] </div><div class="csl-right-inline">T. K. Gilbert, S. Dean, T. Zick, and N. Lambert, <span>“Choices, risks, and reward reports: Charting public policy for reinforcement learning systems,”</span> <em>arXiv preprint arXiv:2202.05716</em>, 2022.</div>
+  </div>
+  <div id="ref-von1947theory" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[36] </div><div class="csl-right-inline">J. Von Neumann and O. Morgenstern, <span>“Theory of games and economic behavior, 2nd rev,”</span> 1947.</div>
+  </div>
+  <div id="ref-pitis2019rethinking" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[37] </div><div class="csl-right-inline">S. Pitis, <span>“Rethinking the discount factor in reinforcement learning: A decision theoretic approach,”</span> in <em>Proceedings of the AAAI conference on artificial intelligence</em>, 2019, pp. 7949–7956.</div>
+  </div>
+  <div id="ref-pitis2023consistent" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[38] </div><div class="csl-right-inline">S. Pitis, <span>“Consistent aggregation of objectives with diverse time preferences requires non-markovian rewards,”</span> in <em>Advances in neural information processing systems (NeurIPS)</em>, 2023.</div>
+  </div>
+  <div id="ref-abel2021expressivity" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[39] </div><div class="csl-right-inline">D. Abel <em>et al.</em>, <span>“On the expressivity of markov reward,”</span> <em>Advances in Neural Information Processing Systems</em>, vol. 34, pp. 7799–7812, 2021.</div>
+  </div>
+  <div id="ref-sen1973behaviour" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[40] </div><div class="csl-right-inline">A. Sen, <span>“Behaviour and the concept of preference,”</span> <em>Economica</em>, vol. 40, no. 159, pp. 241–259, 1973.</div>
+  </div>
+  <div id="ref-arrow1950difficulty" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[41] </div><div class="csl-right-inline">K. J. Arrow, <span>“A difficulty in the concept of social welfare,”</span> <em>Journal of political economy</em>, vol. 58, no. 4, pp. 328–346, 1950.</div>
+  </div>
+  <div id="ref-maskin2014arrow" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[42] </div><div class="csl-right-inline">E. Maskin and A. Sen, <em>The arrow impossibility theorem</em>. Columbia University Press, 2014.</div>
+  </div>
+  <div id="ref-harsanyi1977rule" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[43] </div><div class="csl-right-inline">J. C. Harsanyi, <span>“Rule utilitarianism and decision theory,”</span> <em>Erkenntnis</em>, vol. 11, no. 1, pp. 25–53, 1977.</div>
+  </div>
+  <div id="ref-hadfield2016cooperative" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[44] </div><div class="csl-right-inline">D. Hadfield-Menell, S. J. Russell, P. Abbeel, and A. Dragan, <span>“Cooperative inverse reinforcement learning,”</span> <em>Advances in neural information processing systems</em>, vol. 29, 2016.</div>
+  </div>
+  <div id="ref-fickinger2020multi" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[45] </div><div class="csl-right-inline">A. Fickinger, S. Zhuang, D. Hadfield-Menell, and S. Russell, <span>“Multi-principal assistance games,”</span> <em>arXiv preprint arXiv:2007.09540</em>, 2020.</div>
+  </div>
+  <div id="ref-soares2015corrigibility" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[46] </div><div class="csl-right-inline">N. Soares, B. Fallenstein, S. Armstrong, and E. Yudkowsky, <span>“Corrigibility,”</span> in <em>Workshops at the twenty-ninth AAAI conference on artificial intelligence</em>, 2015.</div>
+  </div>
+  <div id="ref-pettigrew2019choosing" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[47] </div><div class="csl-right-inline">R. Pettigrew, <em>Choosing for changing selves</em>. Oxford University Press, 2019.</div>
+  </div>
+  </div>
+  <section id="footnotes" class="footnotes footnotes-end-of-document" role="doc-endnotes">
+  <hr />
+  <ol>
+  <li id="fn1"><p>The term “Q” is used in Q-learning to refer to a technical concept, the Q-function, which maps from any state-action to a scalar estimate of future reward. A value function maps from states to this same estimate.<a href="#fnref1" class="footnote-back" role="doc-backlink">↩︎</a></p></li>
+  </ol>
+  </section>

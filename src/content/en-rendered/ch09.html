@@ -1,0 +1,189 @@
+<h1 id="rejection-sampling">Rejection Sampling</h1>
+  <p>Rejection Sampling (RS) is one of the most widely used yet least documented methods in preference fine-tuning. Many prominent RLHF papers use it as a core component of their training pipeline, yet no canonical implementation or explanation of why it works so well exists. RS can be applied at multiple points in the training pipeline – after instruction fine-tuning, after RL-based optimization, or even after RLVR – making it a versatile but hard-to-place tool. Combined with its underdocumented nature, this is why it appears here at the end of the core optimization methods.</p>
+  <p>Rejection sampling operates by curating new candidate completions, filtering them based on a trained reward model, and then fine-tuning the original model only on the top completions (the same loss function as instruction tuning).</p>
+  <p>The name originates from computational statistics <span class="citation" data-cites="gilks1992adaptive"><a href="#ref-gilks1992adaptive" role="doc-biblioref">[1]</a></span>, where one wishes to sample from a complex distribution, but does not have a direct method to do so. To alleviate this, one samples from a distribution that is simpler to model and uses a heuristic to check if the sample is permissible. With language models, the target distribution is high-quality completions to prompts, the filter is a reward model, and the sampling distribution is the current model.</p>
+  <p>WebGPT <span class="citation" data-cites="nakano2021webgpt"><a href="#ref-nakano2021webgpt" role="doc-biblioref">[2]</a></span>, Anthropic’s Helpful and Harmless agent <span class="citation" data-cites="bai2022training"><a href="#ref-bai2022training" role="doc-biblioref">[3]</a></span>, OpenAI’s popular paper on process reward models <span class="citation" data-cites="lightman2023let"><a href="#ref-lightman2023let" role="doc-biblioref">[4]</a></span>, Llama 2 Chat models <span class="citation" data-cites="touvron2023llama"><a href="#ref-touvron2023llama" role="doc-biblioref">[5]</a></span>, and other seminal works all use this baseline; more recent work has formalized it directly (e.g., RAFT <span class="citation" data-cites="dong2023raft"><a href="#ref-dong2023raft" role="doc-biblioref">[6]</a></span> for applying it to alignment in multiple modalities and Statistical Rejection Sampling Optimization (RSO) <span class="citation" data-cites="liu2023statistical"><a href="#ref-liu2023statistical" role="doc-biblioref">[7]</a></span> that gives a principled overview of how rejection sampling relates to other preference learning objectives).</p>
+  <p><em>Throughout this chapter, we use <span class="math inline">\(x\)</span> to denote prompts and <span class="math inline">\(y\)</span> to denote completions. This notation is common in the language model literature, where methods operate on full prompt-completion pairs rather than individual tokens.</em></p>
+  <h2 id="training-process-step-by-step">Training Process, Step by Step</h2>
+  <p>Rejection sampling overall follows a few stages.</p>
+  <ol start="0" type="1">
+  <li><strong>Prompt and reward model selection:</strong> First, you must select the prompts you want to train on, relative to other stages of training. The simplest method is to re-use every prompt from the first SFT/IFT stage, but this can cause some overfitting. Before doing rejection sampling, you must also have trained a reward model (see Chapter 5 for more information).</li>
+  <li><strong>Generate completions from the starting checkpoint:</strong> Next, one must generate completions to the selected prompts with the model they want to optimize. This can involve tweaking many settings, such as sampling temperature, top-p, max sequence length, number of completions per prompt, etc.</li>
+  <li><strong>Select top completions with a reward model</strong>: All completions are ranked by a reward model. This stage may also include deduplication to keep only one completion per prompt, though many such design choices come down to empirical ablation studies.</li>
+  <li><strong>SFT on top completions:</strong> To finish rejection sampling, one instruction fine-tunes the starting checkpoint on the selected completions.</li>
+  </ol>
+  <p>A visual overview of the rejection sampling process is included below in fig. <a href="#fig:rs-overview">1</a>.</p>
+  <figure id="fig:rs-overview">
+  <img src="/assets/en-figures/rejection-sampling.png" alt="Figure 1: Rejection sampling overview." />
+  <figcaption aria-hidden="true">Figure 1: Rejection sampling overview.</figcaption>
+  </figure>
+  <p>The actual details on which prompts to use, how to select a reward model, how to sequence rejection sampling, etc. are not well documented in the literature. This chapter provides an overview of the methods and leaves further experimentation to the reader.</p>
+  <h3 id="generating-completions">Generating Completions</h3>
+  <p>To generate a set of multiple candidate completions per prompt, let’s define a set of <span class="math inline">\(M\)</span> prompts as a vector:</p>
+  <p><span id="eq:rs_prompt_vector"><span class="math display">\[X = [x_1, x_2, ..., x_M]\qquad{(1)}\]</span></span></p>
+  <p>These prompts can come from many sources, but most commonly they come from the instruction training set.</p>
+  <p>For each prompt <span class="math inline">\(x_i\)</span>, we generate <span class="math inline">\(N\)</span> completions. We can represent this as a matrix:</p>
+  <p><span id="eq:rs_completion_matrix"><span class="math display">\[Y = \begin{bmatrix}
+  y_{1,1} &amp; y_{1,2} &amp; \cdots &amp; y_{1,N} \\
+  y_{2,1} &amp; y_{2,2} &amp; \cdots &amp; y_{2,N} \\
+  \vdots &amp; \vdots &amp; \ddots &amp; \vdots \\
+  y_{M,1} &amp; y_{M,2} &amp; \cdots &amp; y_{M,N}
+  \end{bmatrix}\qquad{(2)}\]</span></span></p>
+  <p>where <span class="math inline">\(y_{i,j}\)</span> represents the <span class="math inline">\(j\)</span>-th completion for the <span class="math inline">\(i\)</span>-th prompt. Each row <span class="math inline">\(i\)</span> corresponds to a single prompt <span class="math inline">\(x_i\)</span> and contains its <span class="math inline">\(N\)</span> candidate completions; each column <span class="math inline">\(j\)</span> corresponds to the <span class="math inline">\(j\)</span>-th sampled completion across all prompts.</p>
+  <h3 id="scoring-completions">Scoring Completions</h3>
+  <p>Now, we pass all of these prompt-completion pairs through a reward model, to get a matrix of rewards. We’ll represent the rewards as a matrix <span class="math inline">\(R\)</span>:</p>
+  <p><span id="eq:rs_reward_matrix"><span class="math display">\[R = \begin{bmatrix}
+  r_{1,1} &amp; r_{1,2} &amp; \cdots &amp; r_{1,N} \\
+  r_{2,1} &amp; r_{2,2} &amp; \cdots &amp; r_{2,N} \\
+  \vdots &amp; \vdots &amp; \ddots &amp; \vdots \\
+  r_{M,1} &amp; r_{M,2} &amp; \cdots &amp; r_{M,N}
+  \end{bmatrix}\qquad{(3)}\]</span></span></p>
+  <p>Each reward <span class="math inline">\(r_{i,j}\)</span> is computed by passing the completion <span class="math inline">\(y_{i,j}\)</span> and its corresponding prompt <span class="math inline">\(x_i\)</span> through a reward model <span class="math inline">\(\mathcal{R}\)</span>:</p>
+  <p><span id="eq:rs_reward_computation"><span class="math display">\[r_{i,j} = \mathcal{R}(y_{i,j} \mid x_i)\qquad{(4)}\]</span></span></p>
+  <p>There are multiple methods to select the top completions to train on.</p>
+  <p>To formalize the process of selecting the best completions based on our reward matrix, we can define a selection function <span class="math inline">\(S\)</span> that operates on the reward matrix <span class="math inline">\(R\)</span>.</p>
+  <h4 id="top-per-prompt">Top Per Prompt</h4>
+  <p>The first potential selection function takes the max reward per prompt.</p>
+  <p><span id="eq:rs_selection_per_prompt"><span class="math display">\[S(R) = \left[\arg\max_{j} r_{1,j}, \arg\max_{j} r_{2,j}, ..., \arg\max_{j} r_{M,j}\right]\qquad{(5)}\]</span></span></p>
+  <p>This function <span class="math inline">\(S\)</span> returns a vector of indices, where each index corresponds to the column with the maximum reward for each row in <span class="math inline">\(R\)</span>. We can then use these indices to select our chosen completions:</p>
+  <p><span id="eq:rs_chosen_completions"><span class="math display">\[Y_{chosen} = [y_{1,S(R)_1}, y_{2,S(R)_2}, ..., y_{M,S(R)_M}]\qquad{(6)}\]</span></span></p>
+  <h4 id="top-overall-pairs">Top Overall Pairs</h4>
+  <p>Alternatively, we can select the top <span class="math inline">\(K\)</span> prompt-completion pairs from the entire set. First, let’s flatten our reward matrix <span class="math inline">\(R\)</span> into a single vector:</p>
+  <p><span id="eq:rs_flattened_rewards"><span class="math display">\[R_{flat} = [r_{1,1}, r_{1,2}, ..., r_{1,N}, r_{2,1}, r_{2,2}, ..., r_{2,N}, ..., r_{M,1}, r_{M,2}, ..., r_{M,N}]\qquad{(7)}\]</span></span></p>
+  <p>This <span class="math inline">\(R_{flat}\)</span> vector has length <span class="math inline">\(M \times N\)</span>, where <span class="math inline">\(M\)</span> is the number of prompts and <span class="math inline">\(N\)</span> is the number of completions per prompt.</p>
+  <p>Now, we can define a selection function <span class="math inline">\(S_K\)</span> that selects the indices of the K highest values in <span class="math inline">\(R_{flat}\)</span>:</p>
+  <p><span id="eq:rs_topk_selection"><span class="math display">\[S_K(R_{flat}) = \text{argsort}(R_{flat})[-K:]\qquad{(8)}\]</span></span></p>
+  <p>where <span class="math inline">\(\text{argsort}\)</span> returns the indices that would sort the array in ascending order, and we take the last <span class="math inline">\(K\)</span> indices to get the <span class="math inline">\(K\)</span> highest values.</p>
+  <p>To get our selected completions, we need to map these flattened indices back to our original completion matrix <span class="math inline">\(Y\)</span>. To recover the corresponding prompt-completion pair, you can map a zero-indexed flattened index <span class="math inline">\(k\)</span> to <span class="math inline">\((i,j)\)</span> via <span class="math inline">\(i = \lfloor k / N \rfloor + 1\)</span> and <span class="math inline">\(j = (k \bmod N) + 1\)</span>.</p>
+  <h4 id="selection-example">Selection Example</h4>
+  <p>Consider the case where we have the following situation, with five prompts and four completions. We will show two ways of selecting the completions based on reward.</p>
+  <p><span id="eq:rs_example_matrix"><span class="math display">\[R = \begin{bmatrix}
+  0.7 &amp; 0.3 &amp; 0.5 &amp; 0.2 \\
+  0.4 &amp; 0.8 &amp; 0.6 &amp; 0.5 \\
+  0.9 &amp; 0.3 &amp; 0.4 &amp; 0.7 \\
+  0.2 &amp; 0.5 &amp; 0.8 &amp; 0.6 \\
+  0.5 &amp; 0.4 &amp; 0.3 &amp; 0.6
+  \end{bmatrix}\qquad{(9)}\]</span></span></p>
+  <p>First, <strong>per prompt</strong>. Intuitively, we can highlight the reward matrix as follows:</p>
+  <p><span id="eq:rs_example_per_prompt"><span class="math display">\[R = \begin{bmatrix}
+  \textbf{0.7} &amp; 0.3 &amp; 0.5 &amp; 0.2 \\
+  0.4 &amp; \textbf{0.8} &amp; 0.6 &amp; 0.5 \\
+  \textbf{0.9} &amp; 0.3 &amp; 0.4 &amp; 0.7 \\
+  0.2 &amp; 0.5 &amp; \textbf{0.8} &amp; 0.6 \\
+  0.5 &amp; 0.4 &amp; 0.3 &amp; \textbf{0.6}
+  \end{bmatrix}\qquad{(10)}\]</span></span></p>
+  <p>Using the argmax method, we select the best completion for each prompt:</p>
+  <p><span id="eq:rs_example_selection_formula"><span class="math display">\[S(R) = \left[\arg\max_{j} r_{i,j} \text{ for } i \in [1,5]\right]\qquad{(11)}\]</span></span></p>
+  <p><span id="eq:rs_example_selection_result"><span class="math display">\[S(R) = [1, 2, 1, 3, 4]\qquad{(12)}\]</span></span></p>
+  <p>This means we would select:</p>
+  <ul>
+  <li>For prompt 1: completion 1 (reward 0.7)</li>
+  <li>For prompt 2: completion 2 (reward 0.8)</li>
+  <li>For prompt 3: completion 1 (reward 0.9)</li>
+  <li>For prompt 4: completion 3 (reward 0.8)</li>
+  <li>For prompt 5: completion 4 (reward 0.6)</li>
+  </ul>
+  <p>Now, <strong>best overall</strong>. Let’s highlight the top five overall completion pairs.</p>
+  <p><span id="eq:rs_example_top_overall"><span class="math display">\[R = \begin{bmatrix}
+  \textbf{0.7} &amp; 0.3 &amp; 0.5 &amp; 0.2 \\
+  0.4 &amp; \textbf{0.8} &amp; 0.6 &amp; 0.5 \\
+  \textbf{0.9} &amp; 0.3 &amp; 0.4 &amp; \textbf{0.7} \\
+  0.2 &amp; 0.5 &amp; \textbf{0.8} &amp; 0.6 \\
+  0.5 &amp; 0.4 &amp; 0.3 &amp; 0.6
+  \end{bmatrix}\qquad{(13)}\]</span></span></p>
+  <p>First, we flatten the reward matrix:</p>
+  <p><span id="eq:rs_example_flattened"><span class="math display">\[R_{flat} = [0.7, 0.3, 0.5, 0.2, 0.4, 0.8, 0.6, 0.5, 0.9, 0.3, 0.4, 0.7, 0.2, 0.5, 0.8, 0.6, 0.5, 0.4, 0.3, 0.6]\qquad{(14)}\]</span></span></p>
+  <p>Now, we select the indices of the five highest values: <span id="eq:rs_example_topk_result"><span class="math display">\[S_5(R_{flat}) = [8, 5, 14, 0, 11]\qquad{(15)}\]</span></span></p>
+  <p>Mapping these back to our original matrix:</p>
+  <ul>
+  <li>Index 8 → prompt 3, completion 1 (reward 0.9)</li>
+  <li>Index 5 → prompt 2, completion 2 (reward 0.8)</li>
+  <li>Index 14 → prompt 4, completion 3 (reward 0.8)</li>
+  <li>Index 0 → prompt 1, completion 1 (reward 0.7)</li>
+  <li>Index 11 → prompt 3, completion 4 (reward 0.7)</li>
+  </ul>
+  <h4 id="implementation-example">Implementation Example</h4>
+  <p>Here is a code snippet showing how the selection methods could be implemented.</p>
+  <div class="sourceCode" id="cb1"><pre class="sourceCode python"><code class="sourceCode python"><span id="cb1-1"><a href="#cb1-1" aria-hidden="true" tabindex="-1"></a><span class="im">import</span> numpy <span class="im">as</span> np</span>
+<span id="cb1-2"><a href="#cb1-2" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-3"><a href="#cb1-3" aria-hidden="true" tabindex="-1"></a>x <span class="op">=</span> np.random.randint(<span class="dv">10</span>, size<span class="op">=</span><span class="dv">10</span>)</span>
+<span id="cb1-4"><a href="#cb1-4" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f&quot;</span><span class="sc">{</span>x<span class="op">=</span><span class="sc">}</span><span class="ss">&quot;</span>)</span>
+<span id="cb1-5"><a href="#cb1-5" aria-hidden="true" tabindex="-1"></a>sorted_indices <span class="op">=</span> np.argsort(x)</span>
+<span id="cb1-6"><a href="#cb1-6" aria-hidden="true" tabindex="-1"></a>x_sorted <span class="op">=</span> x[sorted_indices]</span>
+<span id="cb1-7"><a href="#cb1-7" aria-hidden="true" tabindex="-1"></a><span class="bu">print</span>(<span class="ss">f&quot;</span><span class="sc">{</span>x_sorted<span class="op">=</span><span class="sc">}</span><span class="ss">&quot;</span>)</span>
+<span id="cb1-8"><a href="#cb1-8" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-9"><a href="#cb1-9" aria-hidden="true" tabindex="-1"></a><span class="co"># first way to recover the original array</span></span>
+<span id="cb1-10"><a href="#cb1-10" aria-hidden="true" tabindex="-1"></a>i_rev <span class="op">=</span> np.zeros(<span class="dv">10</span>, dtype<span class="op">=</span><span class="bu">int</span>)</span>
+<span id="cb1-11"><a href="#cb1-11" aria-hidden="true" tabindex="-1"></a>i_rev[sorted_indices] <span class="op">=</span> np.arange(<span class="dv">10</span>)</span>
+<span id="cb1-12"><a href="#cb1-12" aria-hidden="true" tabindex="-1"></a>np.allclose(x, x_sorted[i_rev])</span>
+<span id="cb1-13"><a href="#cb1-13" aria-hidden="true" tabindex="-1"></a></span>
+<span id="cb1-14"><a href="#cb1-14" aria-hidden="true" tabindex="-1"></a><span class="co"># second way to recover the original array</span></span>
+<span id="cb1-15"><a href="#cb1-15" aria-hidden="true" tabindex="-1"></a>np.allclose(x, x_sorted[np.argsort(sorted_indices)])</span></code></pre></div>
+  <h3 id="fine-tuning">Fine-Tuning</h3>
+  <p>With the selected completions, you then perform standard instruction fine-tuning on the current version of the model. More details can be found in the <a href="https://rlhfbook.com/c/04-instruction-tuning">chapter on instruction tuning</a>.</p>
+  <h2 id="implementation-details">Implementation Details</h2>
+  <p>The core hyperparameters for performing this training are very intuitive:</p>
+  <ul>
+  <li><strong>Sampling parameters</strong>: Rejection sampling is directly dependent on the completions received from the model. Common settings for rejection sampling include temperatures above zero, e.g. between 0.7 and 1.0, with other modifications to parameters such as top-p or top-k sampling.</li>
+  <li><strong>Completions per prompt</strong>: Successful implementations of rejection sampling have included 10 to 30 or more completions for each prompt. Using too few completions will make training biased and/or noisy.</li>
+  <li><strong>Instruction tuning details</strong>: No clear training details for the instruction tuning during rejection sampling have been released. It is likely that they use slightly different settings than the initial instruction tuning phase of the model.</li>
+  <li><strong>Heterogeneous model generations</strong>: Some implementations of rejection sampling include generations from multiple models rather than just the current model that is going to be trained. Best practices on how to do this are not established.</li>
+  <li><strong>Reward model training</strong>: The reward model used will heavily impact the final result. For more resources on reward model training, see the <a href="https://rlhfbook.com/c/05-reward-models">relevant chapter</a>.</li>
+  </ul>
+  <p>When doing batch reward model inference, you can sort the tokenized completions by length so that the batches are of similar lengths. This eliminates the need to run inference on as many padding tokens and will improve throughput in exchange for minor implementation complexity.</p>
+  <h2 id="related-best-of-n-sampling">Related: Best-of-N Sampling</h2>
+  <p>Best-of-N (BoN) is a close relative of rejection sampling, where the same generate-and-score procedure is followed, but you do <strong>not</strong> fine-tune the model on the selected completions. Instead, BoN computes the best possible completion to a static prompt (or set of prompts) at inference time, and related techniques are often used in “Pro” tiers of chat models that spend extra compute to get an answer to your query.</p>
+  <p>Best-of-N sampling is often included as a baseline relative to RLHF training methods. It is important to remember that BoN <em>does not</em> modify the underlying model, but is a sampling technique. For this reason, comparisons of BoN sampling to online training methods, such as PPO, are still valid in some contexts. For example, you can still measure the KL distance when running BoN sampling relative to any other policy.</p>
+  <p>Here, we will show that when using simple BoN sampling over one prompt, both selection criteria shown above are equivalent.</p>
+  <p>Let <span class="math inline">\(R\)</span> be a reward vector for our single prompt with <span class="math inline">\(N\)</span> completions:</p>
+  <p><span id="eq:rewards_vector"><span class="math display">\[R = [r_1, r_2, ..., r_N]\qquad{(16)}\]</span></span></p>
+  <p>where <span class="math inline">\(r_j\)</span> represents the reward for the j-th completion.</p>
+  <p>Using the argmax method, we select the best completion for the prompt:</p>
+  <p><span id="eq:selection_function"><span class="math display">\[S(R) = \arg\max_{j \in [1,N]} r_j\qquad{(17)}\]</span></span></p>
+  <p>Using the top-K method with <span class="math inline">\(K=1\)</span> reduces to the same method, which is common practice.</p>
+  <h2 id="suggested-experiments">Suggested Experiments</h2>
+  <p>The companion implementation in <code>code/rejection_sampling/</code> runs a complete GSM8K rejection-sampling pipeline: generate rollouts, score them with a reward model, select a training subset, fine-tune, and evaluate exact-match accuracy. The four configs are arranged as matched treatment/control pairs, so readers can ask whether the reward model is actually helping.</p>
+  <ol type="1">
+  <li><p><strong>Build the rollout cache once.</strong></p>
+  <div class="sourceCode" id="cb2"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb2-1"><a href="#cb2-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> code/</span>
+<span id="cb2-2"><a href="#cb2-2" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run python <span class="at">-m</span> rejection_sampling.preprocess <span class="dt">\</span></span>
+<span id="cb2-3"><a href="#cb2-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">--config</span> rejection_sampling/configs/top_per_prompt.yaml</span></code></pre></div>
+  <p>This generates and scores completions for the shared GSM8K slice. Subsequent training configs reuse the cache as long as the generation and scoring settings stay unchanged.</p></li>
+  <li><p><strong>Compare reward selection against random controls.</strong></p>
+  <div class="sourceCode" id="cb3"><pre class="sourceCode bash"><code class="sourceCode bash"><span id="cb3-1"><a href="#cb3-1" aria-hidden="true" tabindex="-1"></a><span class="bu">cd</span> code/</span>
+<span id="cb3-2"><a href="#cb3-2" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run python <span class="at">-m</span> rejection_sampling.train <span class="dt">\</span></span>
+<span id="cb3-3"><a href="#cb3-3" aria-hidden="true" tabindex="-1"></a>    <span class="at">--config</span> rejection_sampling/configs/top_per_prompt.yaml</span>
+<span id="cb3-4"><a href="#cb3-4" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run python <span class="at">-m</span> rejection_sampling.train <span class="dt">\</span></span>
+<span id="cb3-5"><a href="#cb3-5" aria-hidden="true" tabindex="-1"></a>    <span class="at">--config</span> rejection_sampling/configs/random_per_prompt.yaml</span>
+<span id="cb3-6"><a href="#cb3-6" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run python <span class="at">-m</span> rejection_sampling.train <span class="dt">\</span></span>
+<span id="cb3-7"><a href="#cb3-7" aria-hidden="true" tabindex="-1"></a>    <span class="at">--config</span> rejection_sampling/configs/top_k_overall.yaml</span>
+<span id="cb3-8"><a href="#cb3-8" aria-hidden="true" tabindex="-1"></a><span class="ex">uv</span> run python <span class="at">-m</span> rejection_sampling.train <span class="dt">\</span></span>
+<span id="cb3-9"><a href="#cb3-9" aria-hidden="true" tabindex="-1"></a>    <span class="at">--config</span> rejection_sampling/configs/random_k_overall.yaml</span></code></pre></div>
+  <p>Read results in matched pairs: <code>top_per_prompt</code> versus <code>random_per_prompt</code>, and <code>top_k_overall</code> versus <code>random_k_overall</code>. If the reward-selected run does not beat its random baseline, the reward model or sampled completions are not giving useful signal on that slice.</p></li>
+  <li><p><strong>Vary how much choice the reward model gets.</strong> Copy one config and change <code>num_completions_per_prompt</code>, <code>temperature</code>, <code>top_p</code>, and <code>selection.top_k</code>. More completions can improve the best available sample, but only if the reward model can separate good and bad answers.</p></li>
+  <li><p><strong>Try a smaller policy model.</strong> Set <code>model_name</code> to a smaller compatible instruct model, reduce <code>max_train_samples</code>, and rerun the same matched pairs. This makes the experiment cheaper and highlights whether rejection sampling is rescuing weak generations or merely selecting among already-good ones.</p></li>
+  </ol>
+  <h1 class="unnumbered" id="bibliography">Bibliography</h1>
+  <div id="refs" class="references csl-bib-body" data-entry-spacing="0" role="list">
+  <div id="ref-gilks1992adaptive" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[1] </div><div class="csl-right-inline">W. R. Gilks and P. Wild, <span>“Adaptive rejection sampling for gibbs sampling,”</span> <em>Journal of the Royal Statistical Society: Series C (Applied Statistics)</em>, vol. 41, no. 2, pp. 337–348, 1992.</div>
+  </div>
+  <div id="ref-nakano2021webgpt" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[2] </div><div class="csl-right-inline"><span class="nocase">R. Nakano <em>et al.</em></span>, <span>“Webgpt: Browser-assisted question-answering with human feedback,”</span> <em>arXiv preprint arXiv:2112.09332</em>, 2021.</div>
+  </div>
+  <div id="ref-bai2022training" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[3] </div><div class="csl-right-inline"><span class="nocase">Y. Bai <em>et al.</em></span>, <span>“Training a helpful and harmless assistant with reinforcement learning from human feedback,”</span> <em>arXiv preprint arXiv:2204.05862</em>, 2022.</div>
+  </div>
+  <div id="ref-lightman2023let" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[4] </div><div class="csl-right-inline">H. Lightman <em>et al.</em>, <span>“Let’s verify step by step,”</span> in <em>International conference on learning representations (ICLR)</em>, 2024.</div>
+  </div>
+  <div id="ref-touvron2023llama" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[5] </div><div class="csl-right-inline"><span class="nocase">H. Touvron <em>et al.</em></span>, <span>“Llama 2: Open foundation and fine-tuned chat models,”</span> <em>arXiv preprint arXiv:2307.09288</em>, 2023.</div>
+  </div>
+  <div id="ref-dong2023raft" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[6] </div><div class="csl-right-inline">H. Dong <em>et al.</em>, <span>“RAFT: Reward rAnked FineTuning for generative foundation model alignment,”</span> <em>Transactions on Machine Learning Research (TMLR)</em>, 2023.</div>
+  </div>
+  <div id="ref-liu2023statistical" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[7] </div><div class="csl-right-inline">T. Liu <em>et al.</em>, <span>“Statistical rejection sampling improves preference optimization,”</span> in <em>International conference on learning representations (ICLR)</em>, 2024.</div>
+  </div>
+  </div>

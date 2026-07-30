@@ -12,6 +12,10 @@ const eslintConfig = defineConfig([
     "out/**",
     "build/**",
     "next-env.d.ts",
+    // Vendored assets shipped from the original site (not authored here).
+    "public/assets/**",
+    // Generated markdown sources for chapters.
+    "src/content/**",
   ]),
 ]);
 

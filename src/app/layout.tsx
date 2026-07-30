@@ -1,20 +1,19 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
-
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
-
 export const metadata: Metadata = {
-  title: "Website Clone",
-  description: "Pixel-perfect website clone",
+  title: "RLHF 中文版 — 從人類回饋中強化學習",
+  description:
+    "Nathan Lambert《Reinforcement Learning from Human Feedback》繁體中文全譯本 · 互動版，由台灣 Twinkle AI Community 翻譯維護。",
+  metadataBase: new URL("https://apps.twinkleai.tw/rlhf-book-zh-tw/"),
+  openGraph: {
+    title: "RLHF 中文版 — 從人類回饋中強化學習",
+    description:
+      "Nathan Lambert《Reinforcement Learning from Human Feedback》繁體中文全譯本 · 互動版。",
+    type: "website",
+    locale: "zh_TW",
+    siteName: "RLHF 中文版",
+  },
 };
 
 export default function RootLayout({
@@ -23,11 +22,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html
-      lang="en"
-      className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
-    >
-      <body className="min-h-full flex flex-col">{children}</body>
+    <html lang="zh-Hant" data-scroll-behavior="smooth" suppressHydrationWarning>
+      <body>{children}</body>
     </html>
   );
 }

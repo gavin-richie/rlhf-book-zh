@@ -1,0 +1,219 @@
+<h1 id="training-overview">Training Overview</h1>
+  <p>In this chapter we provide a cursory overview of RLHF training, before getting into the specifics later in the book. RLHF, while optimizing a simple loss function, involves training multiple, different AI models in sequence and then linking them together in a complex, online optimization.</p>
+  <p>Here, we introduce the core objective of RLHF, which is optimizing a proxy reward for human preferences with a distance-based regularizer (along with showing how it relates to classical RL problems). Then we showcase canonical recipes which use RLHF to create leading models to show how RLHF fits in with the rest of post-training methods. These example recipes will serve as references for later in the book, where we describe different optimization choices you have when doing RLHF, and we will point back to how different key models used different steps in training.</p>
+  <h2 id="problem-formulation">Problem Formulation</h2>
+  <p>The optimization of reinforcement learning from human feedback (RLHF) builds on top of the standard RL setup. In RL, an agent takes actions <span class="math inline">\(a_t\)</span> sampled from a policy <span class="math inline">\(\pi(a_t\mid s_t)\)</span> given the state of the environment <span class="math inline">\(s_t\)</span> to maximize reward <span class="math inline">\(r(s_t,a_t)\)</span> <span class="citation" data-cites="sutton2018reinforcement"><a href="#ref-sutton2018reinforcement" role="doc-biblioref">[1]</a></span>. A policy is a function that maps each state to a probability distribution over actions. The early policies that evolved into modern literature on RLHF were in what is called deep reinforcement learning – when a neural network is used to learn said function. Traditionally, the environment evolves according to transition (dynamics) <span class="math inline">\(p(s_{t+1}\mid s_t, a_t)\)</span> with an initial state distribution <span class="math inline">\(\rho_0(s_0)\)</span>. Together, the policy and dynamics induce a trajectory distribution. A trajectory’s overall probability is the product of the initial state probability, every action choice the policy makes, and every state transition the environment produces:</p>
+  <p><span id="eq:rl_dynam"><span class="math display">\[p_{\pi}(\tau)=\rho_0(s_0)\prod_{t=0}^{T-1}\pi(a_t\mid s_t)\,p(s_{t+1}\mid s_t,a_t).\qquad{(1)}\]</span></span></p>
+  <p>Across a finite episode with horizon <span class="math inline">\(T\)</span>, the goal of an RL agent is to solve the following optimization, where <span class="math inline">\(\gamma\)</span> is a discount factor from 0 to 1 that balances the desirability of near-term versus future rewards:</p>
+  <p><span id="eq:rl_opt"><span class="math display">\[\max_\pi \; \mathbb{E}_{\tau \sim p_{\pi}} \left[ \sum_{t=0}^{T-1} \gamma^t r(s_t, a_t) \right].\qquad{(2)}\]</span></span></p>
+  <p>The expected return for a given policy is often denoted <span class="math inline">\(J(\pi)\)</span>, with the optimal value written <span class="math inline">\(J^* = \max_\pi J(\pi)\)</span>.</p>
+  <p>For continuing tasks, one often takes <span class="math inline">\(T\to\infty\)</span> and relies on discounting (<span class="math inline">\(\gamma&lt;1\)</span>) to keep the objective well-defined. Multiple methods for optimizing this expression are discussed in Chapter 6.</p>
+  <figure id="fig:rl">
+  <img src="/assets/en-figures/rl.png" class="center" data-dark-src="/assets/en-figures/rl-dark.png" width="320" alt="Figure 1: Standard RL loop" />
+  <figcaption aria-hidden="true">Figure 1: Standard RL loop</figcaption>
+  </figure>
+  <p>A standard illustration of the RL loop is shown in fig. <a href="#fig:rl">1</a> (compare this to the RLHF loop in fig. <a href="#fig:rlhf">4</a>).</p>
+  <h3 id="example-rl-thermostat">A Simple Example: The Thermostat</h3>
+  <p>To build a basic intuition for what RL does, consider a thermostat trying to keep a room at a target temperature of 70<span class="math inline">\(^\circ\)</span>F. In RL, the agent starts with no knowledge of the task and must discover a good policy through trial and error. The thermostat example has the following components (see fig. <a href="#fig:thermostat-equation">2</a> for how each maps to the trajectory distribution in eq. <a href="#eq:rl_dynam">1</a>):</p>
+  <ul>
+  <li><strong>State (<span class="math inline">\(s_t\)</span>)</strong>: the current room temperature, e.g. 65<span class="math inline">\(^\circ\)</span>F.</li>
+  <li><strong>Action (<span class="math inline">\(a_t\)</span>)</strong>: turn the heater on or off.</li>
+  <li><strong>Reward (<span class="math inline">\(r\)</span>)</strong>: +1 when the temperature is within 2<span class="math inline">\(^\circ\)</span> of the target, 0 otherwise.</li>
+  <li><strong>Policy (<span class="math inline">\(\pi\)</span>)</strong>: the rule that decides whether to turn the heater on or off given the current temperature. Here is one policy the thermostat might learn, which may not be optimal depending on the exact transition dynamics of the environment:</li>
+  </ul>
+  <p><span id="eq:thermostat_policy"><span class="math display">\[\pi(a_t = \text{on} \mid s_t) = \begin{cases} 1 &amp; \text{if } s_t &lt; 70^{\circ}\text{F} \\ 0 &amp; \text{otherwise} \end{cases}\qquad{(3)}\]</span></span></p>
+  <ul>
+  <li><strong>Transition</strong>: the room warms when the heater is on and cools when it is off. The agent influences these dynamics through its actions, but the underlying physics – how fast the room heats or cools – are outside its control.</li>
+  </ul>
+  <figure id="fig:thermostat-equation">
+  <img src="/assets/en-figures/thermostat_equation.png" class="center" data-dark-src="/assets/en-figures/thermostat_equation-dark.png" alt="Figure 2: Each term in the trajectory distribution (eq. 1) mapped to the thermostat RL example." />
+  <figcaption aria-hidden="true">Figure 2: Each term in the trajectory distribution (eq. <a href="#eq:rl_dynam">1</a>) mapped to the thermostat RL example.</figcaption>
+  </figure>
+  <p>Initially, the thermostat’s policy is essentially random – it flips the heater on and off with no regard for the current temperature, and the room’s temperature swings wildly. Over many episodes of trial and error, the agent discovers that turning the heater on when the room is cold and off when it is warm leads to more reward, and gradually converges on a sensible policy. This is the core RL loop: observe a state, choose an action, receive a reward, and update the policy to get more reward over time.</p>
+  <h3 id="classic-rl-example-cartpole">Classic RL Example: CartPole</h3>
+  <p>For a richer example with continuous dynamics, consider the classic <em>CartPole</em> (inverted pendulum) control task, which appears in many RL textbooks, courses, and even research papers. Whereas the thermostat had a single state variable and a binary action, CartPole involves four continuous state variables and physics-based transitions – making it a standard benchmark for RL algorithms.</p>
+  <figure id="fig:cartpole">
+  <img src="/assets/en-figures/cartpole.png" class="center" data-dark-src="/assets/en-figures/cartpole-dark.png" width="400" alt="Figure 3: CartPole environment showing state variables (x, \dot{x}, \theta, \dot{\theta}) and actions (\pm F)." />
+  <figcaption aria-hidden="true">Figure 3: CartPole environment showing state variables (<span class="math inline">\(x\)</span>, <span class="math inline">\(\dot{x}\)</span>, <span class="math inline">\(\theta\)</span>, <span class="math inline">\(\dot{\theta}\)</span>) and actions (<span class="math inline">\(\pm F\)</span>).</figcaption>
+  </figure>
+  <ul>
+  <li><p><strong>State (<span class="math inline">\(s_t\)</span>)</strong>: the cart position/velocity and pole angle/angular velocity:</p>
+  <p><span id="eq:cartpole_state"><span class="math display">\[s_t = (x_t,\,\dot{x}_t,\,\theta_t,\,\dot{\theta}_t).\qquad{(4)}\]</span></span></p></li>
+  <li><p><strong>Action (<span class="math inline">\(a_t\)</span>)</strong>: apply a left/right horizontal force to the cart, e.g. <span class="math inline">\(a_t \in \{-F, +F\}\)</span>.</p></li>
+  <li><p><strong>Reward (<span class="math inline">\(r\)</span>)</strong>: a simple reward is <span class="math inline">\(r_t = 1\)</span> each step the pole remains balanced and the cart stays on the track (e.g. <span class="math inline">\(|x_t| \le 2.4\)</span> and <span class="math inline">\(|\theta_t| \le 12^\circ\)</span>), and the episode terminates when either bound is violated.</p></li>
+  <li><p><strong>Dynamics / transition (<span class="math inline">\(p(s_{t+1}\mid s_t,a_t)\)</span>)</strong>: in many environments the dynamics are deterministic (so <span class="math inline">\(p\)</span> is a point mass) and can be written as <span class="math inline">\(s_{t+1} = f(s_t,a_t)\)</span> via Euler integration with step size <span class="math inline">\(\Delta t\)</span>. A standard simplified CartPole update uses the constants cart mass <span class="math inline">\(m_c\)</span>, pole mass <span class="math inline">\(m_p\)</span>, pole half-length <span class="math inline">\(l\)</span>, and gravity <span class="math inline">\(g\)</span> (<span class="math inline">\(\alpha\)</span> is a mass-normalized intermediate with acceleration units):</p>
+  <p><span id="eq:cartpole_temp"><span class="math display">\[\alpha = \frac{a_t + m_p l\,\dot{\theta}_t^2\sin\theta_t}{m_c + m_p}\qquad{(5)}\]</span></span></p>
+  <p><span id="eq:cartpole_angular_accel"><span class="math display">\[\ddot{\theta}_t = \frac{g\sin\theta_t - \cos\theta_t\,\alpha}{l\left(\tfrac{4}{3} - \frac{m_p\cos^2\theta_t}{m_c + m_p}\right)}\qquad{(6)}\]</span></span></p>
+  <p><span id="eq:cartpole_linear_accel"><span class="math display">\[\ddot{x}_t = \alpha - \frac{m_p l\,\ddot{\theta}_t\cos\theta_t}{m_c + m_p}\qquad{(7)}\]</span></span></p>
+  <p><span id="eq:cartpole_pos_update"><span class="math display">\[x_{t+1}=x_t+\Delta t\,\dot{x}_t,\quad \dot{x}_{t+1}=\dot{x}_t+\Delta t\,\ddot{x}_t,\qquad{(8)}\]</span></span> <span id="eq:cartpole_angle_update"><span class="math display">\[\theta_{t+1}=\theta_t+\Delta t\,\dot{\theta}_t,\quad \dot{\theta}_{t+1}=\dot{\theta}_t+\Delta t\,\ddot{\theta}_t.\qquad{(9)}\]</span></span></p></li>
+  </ul>
+  <p>This is a concrete instance of the general setup above: the policy chooses <span class="math inline">\(a_t\)</span>, the transition function advances the state, and the reward is accumulated over the episode.</p>
+  <h3 id="manipulating-the-standard-rl-setup">Manipulating the Standard RL Setup</h3>
+  <p>The RL formulation for RLHF is seen as a less open-ended problem, where a few key pieces of RL are set to specific definitions in order to accommodate language models. There are multiple core changes from the standard RL setup to that of RLHF: Table tbl. <a href="#tbl:rl-vs-rlhf">1</a> summarizes these differences between standard RL and the RLHF setup used for language models.</p>
+  <ol type="1">
+  <li><strong>Switching from a reward function to a reward model.</strong> In RLHF, a learned model of human preferences, <span class="math inline">\(r_\theta(s_t, a_t)\)</span> (or any other classification model) is used instead of an environmental reward function. This gives the designer a substantial increase in the flexibility of the approach and control over the final results, but at the cost of implementation complexity. In standard RL, the reward is seen as a static piece of the environment that cannot be changed or manipulated by the person designing the learning agent.</li>
+  <li><strong>No state transitions exist.</strong> In RLHF, the initial states for the domain are prompts sampled from a training dataset and the “action” is the completion to said prompt (in the standard RLHF setup, the prompt is fixed and the model’s completion does not define the next prompt). The combination of one prompt and one completion constitutes a complete episode or rollout, which would be many repeated state-action, state-action chains in classical RL problems.</li>
+  <li><strong>Response-level rewards and no discounting.</strong> RLHF attribution of reward is done for an entire sequence of actions, composed of multiple generated tokens, rather than in a fine-grained manner (this single-step structure is sometimes called a bandit problem in the RL literature). To help the RL algorithms for RLHF see every token as part of the same action, implementations usually use a discount factor of <span class="math inline">\(\gamma = 1\)</span> (no discounting), unlike standard RL where <span class="math inline">\(\gamma &lt; 1\)</span> balances short-term and long-term reward across many sequential decisions.</li>
+  </ol>
+  <div class="table-wrap">
+  <table id="tbl:rl-vs-rlhf">
+  <caption>Table 1: Key differences between standard RL and RLHF for language models.</caption>
+  <colgroup>
+  <col style="width: 33%" />
+  <col style="width: 33%" />
+  <col style="width: 33%" />
+  </colgroup>
+  <thead>
+  <tr>
+  <th>Aspect</th>
+  <th>Standard RL</th>
+  <th>RLHF (language models)</th>
+  </tr>
+  </thead>
+  <tbody>
+  <tr>
+  <td>Policy</td>
+  <td>Learned from scratch (random init)</td>
+  <td>Fine-tuned from a pretrained language model</td>
+  </tr>
+  <tr>
+  <td>Reward signal</td>
+  <td>Environment reward function <span class="math inline">\(r(s_t,a_t)\)</span></td>
+  <td>Learned reward / preference model <span class="math inline">\(r_\theta(x,y)\)</span> (prompt <span class="math inline">\(x\)</span>, completion <span class="math inline">\(y\)</span>)</td>
+  </tr>
+  <tr>
+  <td>State transition</td>
+  <td>Yes: dynamics <span class="math inline">\(p(s_{t+1}\mid s_t,a_t)\)</span></td>
+  <td>Typically no: prompts <span class="math inline">\(x\)</span> sampled from a dataset; the completion does not define the next prompt</td>
+  </tr>
+  <tr>
+  <td>Action</td>
+  <td>Single environment action <span class="math inline">\(a_t\)</span></td>
+  <td>A completion <span class="math inline">\(y\)</span> (a sequence of tokens) sampled from <span class="math inline">\(\pi_\theta(\cdot\mid x)\)</span></td>
+  </tr>
+  <tr>
+  <td>Reward granularity</td>
+  <td>Often per-step / fine-grained</td>
+  <td>Usually response-level (bandit-style) over the full completion, usually no discounting (<span class="math inline">\(\gamma = 1\)</span>)</td>
+  </tr>
+  <tr>
+  <td>Horizon</td>
+  <td>Multi-step episode (<span class="math inline">\(T&gt;1\)</span>)</td>
+  <td>Often single-step (<span class="math inline">\(T=1\)</span>), though multi-turn can be modeled as longer-horizon</td>
+  </tr>
+  </tbody>
+  </table>
+  </div>
+  <p>Given the single-turn nature of the problem, the optimization can be re-written without the time horizon and discount factor (and with an explicit reward model): <span id="eq:rl_opt_int"><span class="math display">\[\max_\pi \; \mathbb{E}_{\tau \sim \pi} \left[r_\theta(s_t, a_t) \right].\qquad{(10)}\]</span></span></p>
+  <p>In many ways, the result is that while RLHF is heavily inspired by RL optimizers and problem formulations, the actual implementation is very distinct from traditional RL.</p>
+  <figure id="fig:rlhf">
+  <img src="/assets/en-figures/rlhf.png" data-dark-src="/assets/en-figures/rlhf-dark.png" alt="Figure 4: Standard RLHF loop" />
+  <figcaption aria-hidden="true">Figure 4: Standard RLHF loop</figcaption>
+  </figure>
+  <h3 id="fine-tuning-and-regularization">Fine-Tuning and Regularization</h3>
+  <p>In traditional RL problems, the agent must learn from a randomly initialized policy, but with RLHF, we start from a strong pretrained base model with many initial capabilities. This strong prior for RLHF induces a need to prevent the optimization from drifting too far from the initial policy. In order to succeed in a fine-tuning regime, RLHF techniques employ multiple types of regularization to control the optimization. The goal is to allow the reward maximization to still occur without the model succumbing to over-optimization, as discussed in Chapter 14. The most common change to the optimization function is to add a KL divergence penalty on the distance between the current RLHF policy and the starting point of the optimization. The <span class="math inline">\(\beta\)</span> hyperparameter set when training the model controls the strength of this constraint – a larger <span class="math inline">\(\beta\)</span> keeps the model closer to its starting point, while a smaller <span class="math inline">\(\beta\)</span> gives the optimizer more freedom to chase reward:</p>
+  <p><span id="eq:rlhf_opt_eq"><span class="math display">\[\max_\pi \; \mathbb{E}_{\tau \sim \pi} \left[r_\theta(s_t, a_t)\right] - \beta  \mathcal{D}_{\text{KL}}(\pi(\cdot|s_t) \| \pi_{\text{ref}}(\cdot|s_t)).\qquad{(11)}\]</span></span></p>
+  <p>Within this formulation, a lot of study into RLHF training goes into understanding how to spend a certain “KL budget” as measured by a distance from the initial model. For more details, see Chapter 15 on Regularization.</p>
+  <h3 id="optimization-tools">Optimization Tools</h3>
+  <p>In this book, we detail many popular techniques for solving this optimization problem. The popular tools of post-training include:</p>
+  <ul>
+  <li><strong>Reward modeling</strong> (Chapter 5): A model is trained to capture the signal from collected preference data and can then output a scalar reward indicating the quality of future text.</li>
+  <li><strong>Instruction fine-tuning</strong> (Chapter 4): A prerequisite to RLHF where models are taught the question-answer format used in the majority of language modeling interactions today by imitating preselected examples.</li>
+  <li><strong>Rejection sampling</strong> (Chapter 9): The most basic RLHF technique where candidate completions for instruction fine-tuning are filtered by a reward model imitating human preferences.</li>
+  <li><strong>Policy gradients</strong> (Chapter 6): The reinforcement learning algorithms used in the seminal examples of RLHF to update parameters of a language model with respect to the signal from a reward model.</li>
+  <li><strong>Direct alignment algorithms</strong> (Chapter 8): Algorithms that directly optimize a policy from pairwise preference data, rather than learning an intermediate reward model to then optimize later.</li>
+  </ul>
+  <p>Modern RLHF-trained models always utilize instruction fine-tuning followed by a mixture of the other optimization options.</p>
+  <h3 id="subtle-advantages-of-rl-in-post-training-language-models">Subtle Advantages of RL in Post-Training Language Models</h3>
+  <p>In the following chapters, we cover many optimization tools for post-training. Plenty of them, such as rejection sampling (Chapter 9) and direct alignment algorithms like DPO (Chapter 8), are far simpler than getting RL working. Still, despite the simplicity of alternatives, RL-based methods continue to win out. Some trends, such as the inference-time scaling with reinforcement learning with verifiable rewards (RLVR), are obvious, but RL has turned out to be a well-suited optimization tool for language models. Implementing RL requires a far larger infrastructure investment relative to instruction tuning or DPO-like algorithms, but, at the risk of being overly colloquial, the gradient updates it provides “generally help the model a lot.” This is hard to quantify, but comes in a few recurring forms:</p>
+  <ul>
+  <li>RL stages can “fix” rough edges on the model, making the model easier to chat with or more robust (this could come by training it to have numerical stability with inference tools like vLLM). The exact reason for this is not well-known in the literature, but its truth is reflected in the growing presence of RL today.</li>
+  <li>RL can be done surgically — the model does a good job of learning where the prompt distribution lies, and RL tends to not “squash” the general capabilities of the model. A good example of this is Tülu 3 being trained with RL only on math prompts, while maintaining capabilities across a broad task suite <span class="citation" data-cites="lambert2024t"><a href="#ref-lambert2024t" role="doc-biblioref">[2]</a></span>.</li>
+  </ul>
+  <p>Overall, RL losses on language models are robust, scalable, effective, and flexible, which opened large new fields of experimentation. The original method that started us down this path was RLHF work.</p>
+  <h2 id="canonical-training-recipes">Canonical Training Recipes</h2>
+  <p>Over time various models have been identified as canonical recipes for RLHF specifically or post-training generally. These recipes reflect data practices and model abilities at the time. As the recipes age, training models with the same characteristics becomes easier and requires less data. There is a general trend of post-training involving more optimization steps with more training algorithms across more diverse training datasets and evaluations.</p>
+  <h3 id="instructgpt">InstructGPT</h3>
+  <p>Around the time ChatGPT first came out, the widely accepted (“canonical”) method for post-training an LM had three major steps, with RLHF being the central piece <span class="citation" data-cites="lambert2022illustrating"><a href="#ref-lambert2022illustrating" role="doc-biblioref">[3]</a></span> <span class="citation" data-cites="ouyang2022training"><a href="#ref-ouyang2022training" role="doc-biblioref">[4]</a></span> <span class="citation" data-cites="bai2022training"><a href="#ref-bai2022training" role="doc-biblioref">[5]</a></span>. The three steps taken on top of a “base” language model (the next-token prediction model trained on large-scale web text) are summarized below in fig. <a href="#fig:rlhf-basic-repeat">5</a>:</p>
+  <ol type="1">
+  <li><strong>Instruction tuning on ~10K examples</strong>: This teaches the model to follow the question-answer format and teaches some basic skills from primarily human-written data.</li>
+  <li><strong>Training a reward model on ~100K pairwise prompts</strong> (paper used 33K prompts): This model is trained from the instruction-tuned checkpoint and captures the diverse values one wishes to model in their final training. The reward model is the optimization target for RLHF.</li>
+  <li><strong>Training the instruction-tuned model with RLHF on a separate ~100K prompts</strong> (paper used exactly 31K and does not document whether prompts were reused from other stages): The model is optimized against the reward model with a likely separate set of prompts, where it generates responses before receiving ratings.</li>
+  </ol>
+  <p>Once RLHF was done, the model was ready to be deployed to users. This recipe is the foundation of modern RLHF, but recipes have evolved substantially to include more stages and more data.</p>
+  <figure id="fig:rlhf-basic-repeat">
+  <img src="/assets/en-figures/rlhf-basic.png" alt="Figure 5: A rendition of the early, three stage RLHF process with SFT, a reward model, and then optimization." />
+  <figcaption aria-hidden="true">Figure 5: A rendition of the early, three stage RLHF process with SFT, a reward model, and then optimization.</figcaption>
+  </figure>
+  <h3 id="tülu-3">Tülu 3</h3>
+  <p>Modern versions of post-training involve many, many more model versions and training stages (i.e. well more than the 5 RLHF steps documented for Llama 2 <span class="citation" data-cites="touvron2023llama"><a href="#ref-touvron2023llama" role="doc-biblioref">[6]</a></span>). An example is shown below in fig. <a href="#fig:rlhf-complex">6</a> where the model undergoes numerous training iterations before convergence.</p>
+  <figure id="fig:rlhf-complex">
+  <img src="/assets/en-figures/rlhf-complex.png" alt="Figure 6: A rendition of modern post-training with many rounds." />
+  <figcaption aria-hidden="true">Figure 6: A rendition of modern post-training with many rounds.</figcaption>
+  </figure>
+  <p>The most complex models trained in this era and onwards have not released full details of their training process. Leading models such as ChatGPT or Claude by 2026 involve many iterative rounds of training. This can even include techniques that train specialized models and then merge the weights together to get a final model capable of many subtasks <span class="citation" data-cites="li2022branch"><a href="#ref-li2022branch" role="doc-biblioref">[7]</a></span> (e.g. Cohere’s Command A <span class="citation" data-cites="cohere2025command"><a href="#ref-cohere2025command" role="doc-biblioref">[8]</a></span>).</p>
+  <figure id="fig:tulu-3">
+  <img src="/assets/en-figures/tulu3.png" alt="Figure 7: A summary of the Tülu 3 recipe with target skills and multi-step training recipe. Lambert et al. 2024, License CC-BY." />
+  <figcaption aria-hidden="true">Figure 7: A summary of the Tülu 3 recipe with target skills and multi-step training recipe. Lambert et al. 2024, License CC-BY.</figcaption>
+  </figure>
+  <p>A fully open example of this multi-stage approach to post-training where RLHF plays a major role is Tülu 3. The Tülu 3 recipe consists of three stages:</p>
+  <ol type="1">
+  <li><strong>Instruction tuning on ~1M examples</strong>: This primarily synthetic dataset, drawn from a mix of frontier models such as GPT-4o and Llama 3.1 405B, teaches the model general instruction following and serves as the foundation for capabilities such as mathematics and coding.</li>
+  <li><strong>On-policy preference data on ~1M preference pairs</strong>: This stage substantially boosts the chattiness (e.g. Arena, formerly ChatBotArena, or AlpacaEval 2) of the model while also improving skills mentioned above in the instruction tuning stage.</li>
+  <li><strong>Reinforcement Learning with Verifiable Rewards on ~10K prompts</strong>: This stage is a small-scale reinforcement learning run to boost core skills such as mathematics while maintaining overall performance (and is now seen as a precursor to modern reasoning models such as DeepSeek R1).</li>
+  </ol>
+  <p>The recipe has been successfully applied to Llama 3.1 <span class="citation" data-cites="lambert2024t"><a href="#ref-lambert2024t" role="doc-biblioref">[2]</a></span>, OLMo 2 <span class="citation" data-cites="olmo20242"><a href="#ref-olmo20242" role="doc-biblioref">[9]</a></span>, and SmolLM models <span class="citation" data-cites="alrashed2024smoltulu"><a href="#ref-alrashed2024smoltulu" role="doc-biblioref">[10]</a></span>.</p>
+  <h3 id="deepseek-r1">DeepSeek R1</h3>
+  <p>With the rise of reasoning language models, such as OpenAI’s o1, the best practices in post-training evolved again to re-order and redistribute compute across training stages. The clearest documentation of a reasoning model post-training recipe is DeepSeek R1 <span class="citation" data-cites="guo2025deepseek"><a href="#ref-guo2025deepseek" role="doc-biblioref">[11]</a></span>, which has been mirrored by Alibaba’s larger Qwen 3 models (i.e. only the 32B and 225B MoE models) <span class="citation" data-cites="yang2025qwen3"><a href="#ref-yang2025qwen3" role="doc-biblioref">[12]</a></span> or Xiaomi’s MiMo 7B <span class="citation" data-cites="xia2025mimo"><a href="#ref-xia2025mimo" role="doc-biblioref">[13]</a></span>. The DeepSeek recipe follows:</p>
+  <ol type="1">
+  <li><strong>“Cold-start” with 100K+ on-policy reasoning samples</strong>: This data is sampled from an earlier RL checkpoint, R1-Zero, and heavily filtered to instill a specific reasoning process on DeepSeek-V3-Base. DeepSeek uses the term cold-start to describe how RL is learned from little supervised data.</li>
+  <li><strong>Large-scale reinforcement learning training</strong>: This stage repeatedly covers reasoning problems with the model, running RLVR “until convergence” on a variety of benchmarks.</li>
+  <li><strong>Rejection sampling and SFT</strong>: Near convergence, they apply rejection sampling to the RL checkpoint to build an SFT dataset of ~800K samples, then fine-tune the model on a filtered mix of roughly 3/4 reasoning problems and 1/4 general queries to produce a general-purpose model.</li>
+  <li><strong>Mixed reinforcement learning training</strong> on reasoning problems (verifiable rewards) with general preference tuning reward models to polish the model.</li>
+  </ol>
+  <p>As above, there are evolutions of the recipe, particularly with steps 3 and 4 to finalize the model before exposing it to users. Many models start with tailored instruction datasets with chain-of-thought sequences that are heavily filtered and polished from existing models, providing a fast step to strong behaviors with SFT alone before moving onto RL <span class="citation" data-cites="seed2025seed"><a href="#ref-seed2025seed" role="doc-biblioref">[14]</a></span>.</p>
+  <h1 class="unnumbered" id="bibliography">Bibliography</h1>
+  <div id="refs" class="references csl-bib-body" data-entry-spacing="0" role="list">
+  <div id="ref-sutton2018reinforcement" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[1] </div><div class="csl-right-inline">R. S. Sutton, <span>“Reinforcement learning: An introduction,”</span> <em>A Bradford Book</em>, 2018.</div>
+  </div>
+  <div id="ref-lambert2024t" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[2] </div><div class="csl-right-inline"><span class="nocase">N. Lambert <em>et al.</em></span>, <span>“Tulu 3: Pushing frontiers in open language model post-training,”</span> <em>arXiv preprint arXiv:2411.15124</em>, 2024.</div>
+  </div>
+  <div id="ref-lambert2022illustrating" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[3] </div><div class="csl-right-inline">N. Lambert, L. Castricato, L. von Werra, and A. Havrilla, <span>“Illustrating reinforcement learning from human feedback (RLHF),”</span> <em>Hugging Face Blog</em>, 2022.</div>
+  </div>
+  <div id="ref-ouyang2022training" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[4] </div><div class="csl-right-inline"><span class="nocase">L. Ouyang <em>et al.</em></span>, <span>“Training language models to follow instructions with human feedback,”</span> <em>Advances in neural information processing systems</em>, vol. 35, pp. 27730–27744, 2022.</div>
+  </div>
+  <div id="ref-bai2022training" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[5] </div><div class="csl-right-inline"><span class="nocase">Y. Bai <em>et al.</em></span>, <span>“Training a helpful and harmless assistant with reinforcement learning from human feedback,”</span> <em>arXiv preprint arXiv:2204.05862</em>, 2022.</div>
+  </div>
+  <div id="ref-touvron2023llama" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[6] </div><div class="csl-right-inline"><span class="nocase">H. Touvron <em>et al.</em></span>, <span>“Llama 2: Open foundation and fine-tuned chat models,”</span> <em>arXiv preprint arXiv:2307.09288</em>, 2023.</div>
+  </div>
+  <div id="ref-li2022branch" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[7] </div><div class="csl-right-inline">M. Li <em>et al.</em>, <span>“Branch-train-merge: Embarrassingly parallel training of expert language models,”</span> <em>arXiv preprint arXiv:2208.03306</em>, 2022.</div>
+  </div>
+  <div id="ref-cohere2025command" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[8] </div><div class="csl-right-inline"><span class="nocase">T. Cohere <em>et al.</em></span>, <span>“Command a: An enterprise-ready large language model,”</span> <em>arXiv preprint arXiv:2504.00698</em>, 2025.</div>
+  </div>
+  <div id="ref-olmo20242" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[9] </div><div class="csl-right-inline"><span class="nocase">T. OLMo <em>et al.</em></span>, <span>“2 OLMo 2 furious,”</span> <em>arXiv preprint arXiv:2501.00656</em>, 2024.</div>
+  </div>
+  <div id="ref-alrashed2024smoltulu" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[10] </div><div class="csl-right-inline">S. Alrashed, <span>“SmolTulu: Higher learning rate to batch size ratios can lead to better reasoning in SLMs,”</span> <em>arXiv preprint arXiv:2412.08347</em>, 2024.</div>
+  </div>
+  <div id="ref-guo2025deepseek" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[11] </div><div class="csl-right-inline"><span class="nocase">D. Guo <em>et al.</em></span>, <span>“Deepseek-r1: Incentivizing reasoning capability in llms via reinforcement learning,”</span> <em>arXiv preprint arXiv:2501.12948</em>, 2025.</div>
+  </div>
+  <div id="ref-yang2025qwen3" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[12] </div><div class="csl-right-inline"><span class="nocase">A. Yang <em>et al.</em></span>, <span>“<span>Qwen3</span> technical report.”</span> 2025. doi: <a href="https://doi.org/10.48550/arXiv.2505.09388">10.48550/arXiv.2505.09388</a>.</div>
+  </div>
+  <div id="ref-xia2025mimo" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[13] </div><div class="csl-right-inline"><span class="nocase">B. Xia <em>et al.</em></span>, <span>“MiMo: Unlocking the reasoning potential of language model–from pretraining to posttraining,”</span> <em>arXiv preprint arXiv:2505.07608</em>, 2025.</div>
+  </div>
+  <div id="ref-seed2025seed" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[14] </div><div class="csl-right-inline">B. Seed <em>et al.</em>, <span>“Seed1.5-thinking: Advancing superb reasoning models with reinforcement learning.”</span> 2025. Available: <a href="https://arxiv.org/abs/2504.13914">https://arxiv.org/abs/2504.13914</a></div>
+  </div>
+  </div>

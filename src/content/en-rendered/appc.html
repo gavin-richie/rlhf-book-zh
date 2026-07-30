@@ -1,0 +1,125 @@
+<h1 id="practical-issues">Practical Issues</h1>
+  <p>This appendix covers practical considerations for running post-training experiments at scale. This takes the form of a list of lessons, rather than a coherent narrative.</p>
+  <h2 id="compute-costs-of-post-training">Compute Costs of Post-Training</h2>
+  <p>There are two different ways of scoping costs for post-training runs. The largest cost is in developing the recipe, which can easily be 10X to 100X the compute of the final few training runs. The secondary costs, which are easier to measure, are the costs of thoroughly applying a recipe, which entails multiple seeds, careful evaluation, potential engineering headaches, etc.</p>
+  <p>For the first cost, to develop a post-training recipe like Tülu 3 <span class="citation" data-cites="lambert2024t"><a href="#ref-lambert2024t" role="doc-biblioref">[1]</a></span>, the team ran on the order of thousands of experiments/evaluations at the 7B scale before having the final model.</p>
+  <p>For final runs, the Olmo 3 report has a detailed accounting of what is involved in training the final 32B Think model <span class="citation" data-cites="teamolmo2025olmo3"><a href="#ref-teamolmo2025olmo3" role="doc-biblioref">[2]</a></span>:</p>
+  <blockquote>
+  <p>Post-training follows a different operational pattern in which we run each stage multiple times, sweeping over learning rates and other hyperparameters. The theory for post-training, particularly, RL, is less developed, so we have to run multiple experiments to identify the optimal hyperparameters for a given base model. We hope to address this in future work.</p>
+  <p>During post-training, checkpoint evaluation consumes a larger proportion of compute resources, in part due to long generations from reasoning models on core benchmarks. For SFT, we swept over four candidate learning rates, on 256 GPUs each, in parallel for 36 hours. Then approximately 12 hours was spent on evaluation, merging, and checkpoint confirmation, totaling approximately two days. DPO training takes less time per run (about 18 hours for a full learning-rate sweep on 64 GPUs per job) but in practice extended over multiple days due to cluster instability. The final RL runs for the initial Olmo 3 Think 32B spanned approximately 5 days with at least a day of training time lost due to stability issues. After the initial release of Olmo 3, we continued our best RL run for another 21 days on 224 GPUs to produce Olmo 3.1 Think 32B.</p>
+  </blockquote>
+  <p>As scaling reinforcement learning becomes more standard practice, this will shift yet again <span class="citation" data-cites="khatri2025art"><a href="#ref-khatri2025art" role="doc-biblioref">[3]</a></span>. Continuing the above example, where the original Olmo 3 32B Think post-training took only a couple of weeks, to release the improved Olmo 3.1 32B Think model the team needed to train it for an additional 3.5 weeks with RLVR. This is a substantial cost in <em>time</em> more than in total compute.</p>
+  <h2 id="evaluation-variance">Evaluation Variance</h2>
+  <p>One underappreciated challenge in post-training is evaluation variance, especially with the rise of reasoning models that need to use sampling with temperatures above 0 to get the best evaluation scores. With any sampling from models, the outputs become more variable. Different benchmarks have vastly different stability characteristics, due to the variance in difficulty of the prompts, the number of prompts in the evaluation set, the brittleness of the models being trained, etc.</p>
+  <p>During Olmo 3, the team tracked the variance of different evaluations used to evaluate reasoning models. The table below shows the standard deviation of each evaluation, computed as the mean of the standard deviation from 3 runs of 14 models (take the variance of each model, then average per evaluation):</p>
+  <table id="tbl:eval_variance">
+  <caption>Table 1: Standard deviation of evaluation benchmarks across multiple inference runs, categorized by stability (data from Olmo 3).</caption>
+  <thead>
+  <tr>
+  <th>Category</th>
+  <th>Benchmark</th>
+  <th>Std. Dev.</th>
+  </tr>
+  </thead>
+  <tbody>
+  <tr>
+  <td>High Variance</td>
+  <td>GPQA</td>
+  <td>1.48</td>
+  </tr>
+  <tr>
+  <td></td>
+  <td>AlpacaEval 3</td>
+  <td>1.24</td>
+  </tr>
+  <tr>
+  <td></td>
+  <td>IFEval</td>
+  <td>0.88</td>
+  </tr>
+  <tr>
+  <td>Stable</td>
+  <td>ZebraLogic</td>
+  <td>0.56</td>
+  </tr>
+  <tr>
+  <td></td>
+  <td>Omega</td>
+  <td>0.56</td>
+  </tr>
+  <tr>
+  <td></td>
+  <td>AIME 24 (Avg@32)</td>
+  <td>0.54</td>
+  </tr>
+  <tr>
+  <td></td>
+  <td>HumanEvalPlus</td>
+  <td>0.46</td>
+  </tr>
+  <tr>
+  <td></td>
+  <td>AgiEval</td>
+  <td>0.43</td>
+  </tr>
+  <tr>
+  <td></td>
+  <td>BigBenchHard</td>
+  <td>0.39</td>
+  </tr>
+  <tr>
+  <td>Very Stable</td>
+  <td>LiveCodeBench (Avg@10)</td>
+  <td>0.29</td>
+  </tr>
+  <tr>
+  <td></td>
+  <td>MBPPPlus</td>
+  <td>0.27</td>
+  </tr>
+  <tr>
+  <td></td>
+  <td>MATH</td>
+  <td>0.25</td>
+  </tr>
+  <tr>
+  <td></td>
+  <td>MMLU</td>
+  <td>0.22</td>
+  </tr>
+  <tr>
+  <td></td>
+  <td>PopQA</td>
+  <td>0.16</td>
+  </tr>
+  </tbody>
+  </table>
+  <p>Some evaluations, such as LiveCodeBench, were both noisy and cheap (via few prompts in the set), so by re-running the evaluation 10 times per model, the evaluation could move from the high-variance set to a stable setting. This could be done for every evaluation, but it can easily balloon costs.</p>
+  <p>We also see sources of variance in evaluation settings like batch size, tensor parallel settings within vLLM (e.g., TP=2 for baselines), and other sensitive numerics for sampling long generations across infrastructure. Variance is everywhere with reasoners.</p>
+  <h2 id="managing-training-performance-variance">Managing Training Performance Variance</h2>
+  <p>Throughout all the post-training recipes and tools discussed in this book, the final model is subject to meaningful variance in performance. Understanding the distribution of this variance, its sources, and its effects is crucial to creating strong models. The goal of training a final model is to sample many points, by varying training parameters and random seeds, in order to get the strongest model possible. Note that this is a balance between the model <em>actually</em> being better, and not just the benefit of re-rolling from evaluation noise.</p>
+  <p>Where the previous section focuses on <em>evaluation</em> noise, the trickier source of noise is training uncertainty. Where evaluation noise can be managed by running more tests on a given checkpoint (uniformly reducing noise), models are trained once and can <em>benefit</em> from a positive outlier.</p>
+  <p>In practice, training teams take many steps to capture the maximum possible value out of their training recipe:</p>
+  <ol type="1">
+  <li>Sweep core optimization values like learning rate, batch size, etc. for every final model run. For example, with a new base model, I’d recommend running 10 learning rates over a wide region to be sure you’re in the optimal range, then re-run in the tighter, optimal window.</li>
+  <li>Run multiple seeds on the best few settings. Random seed can have meaningful effects on the final model, and it’s worth spending compute on.</li>
+  <li>Model merging is established as a key tool used to create strong models. Merging can be done in many ways, from merging different checkpoints on the same data to merging specialized models for specific domains. Generally, merging is seen as a strong and simple tool in final recipes, but clear best practices aren’t established for preparing a model for later merging in a recipe <span class="citation" data-cites="yadav2024matters"><a href="#ref-yadav2024matters" role="doc-biblioref">[4]</a></span>.</li>
+  </ol>
+  <h2 id="identifying-bad-training-jobs">Identifying Bad Training Jobs</h2>
+  <p>A simple intuition that’s important to establish when training models is the different types of model issues. You want most of your time to be spent on issues where the current data, algorithm, or recipe just isn’t good enough. On the other hand, there are plenty of times when, while setting up a new recipe, certain methods are just broken.</p>
+  <p>The best way to understand this is to evaluate many models on a largely static evaluation suite. Then you develop an intuition for which tests are hard to move with post-training interventions (often knowledge-heavy evaluations such as MMLU). When something is very, <em>very</em> broken in a post-training setup, these largely stable evaluations can often drop by 10-20 points in a training job. This is one of the most useful signals there are when developing tooling!</p>
+  <h1 class="unnumbered" id="bibliography">Bibliography</h1>
+  <div id="refs" class="references csl-bib-body" data-entry-spacing="0" role="list">
+  <div id="ref-lambert2024t" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[1] </div><div class="csl-right-inline"><span class="nocase">N. Lambert <em>et al.</em></span>, <span>“Tulu 3: Pushing frontiers in open language model post-training,”</span> <em>arXiv preprint arXiv:2411.15124</em>, 2024.</div>
+  </div>
+  <div id="ref-teamolmo2025olmo3" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[2] </div><div class="csl-right-inline">T. Olmo <em>et al.</em>, <span>“Olmo 3.”</span> 2025. Available: <a href="https://arxiv.org/abs/2512.13961">https://arxiv.org/abs/2512.13961</a></div>
+  </div>
+  <div id="ref-khatri2025art" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[3] </div><div class="csl-right-inline">D. Khatri <em>et al.</em>, <span>“The art of scaling reinforcement learning compute for llms,”</span> <em>arXiv preprint arXiv:2510.13786</em>, 2025.</div>
+  </div>
+  <div id="ref-yadav2024matters" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[4] </div><div class="csl-right-inline">P. Yadav <em>et al.</em>, <span>“What matters for model merging at scale?”</span> <em>arXiv preprint arXiv:2410.03617</em>, 2024.</div>
+  </div>
+  </div>

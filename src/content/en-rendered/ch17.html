@@ -1,0 +1,246 @@
+<h1 id="crafting-model-character-and-products">Crafting Model Character and Products</h1>
+  <p>Frontiers in RLHF and post-training show how these techniques are used within companies to make leading products. As RLHF becomes more established, the problems it is used to address are moving beyond the traditional realm of research and optimizing clear, public benchmarks. In this chapter, we discuss a series of use-cases for RLHF and post-training that are not well-established in the academic literature while being essential at leading AI laboratories, with a primary focus on the process that teaches language models their personality.</p>
+  <h2 id="character-training">Character Training</h2>
+  <p>The default way for users to change a model’s behavior is to write a prompt describing the change at inference-time, e.g. instead of asking a model “Write me an email summarizing my last month of work,” one can write “Acting as a burnt out employee, write me an email summarizing my last month of work.” Character training is the subset of post-training designed around crafting traits within a model to tweak the personality, values, and/or manner of its response to the content <span class="citation" data-cites="maiya2025open"><a href="#ref-maiya2025open" role="doc-biblioref">[1]</a></span>. Character training is about changing the weights and crafting a stable, base persona for a given model. Character training, while being important to the user experience within language model chatbots, is largely unexplored in the public literature as of mid 2026. Character training with fine-tuning on personality-specific data is shown to be more robust than prompting <span class="citation" data-cites="maiya2025open"><a href="#ref-maiya2025open" role="doc-biblioref">[1]</a></span>. Fine-tuning also outperforms Activation Steering <span class="citation" data-cites="turner2023activation"><a href="#ref-turner2023activation" role="doc-biblioref">[2]</a></span>, a method for manipulating models without taking gradient updates or passing in input context, which has been applied to character traits specifically via persona vectors <span class="citation" data-cites="chen2025persona"><a href="#ref-chen2025persona" role="doc-biblioref">[3]</a></span>, covered later in this chapter.</p>
+  <p>As of 2026, we don’t know the core trade-offs of what character training does to a model, how exactly to study it, or how much it can improve user preferences on metrics such as Arena (formerly ChatBotArena, a popular platform where users perform blind tests on LLM abilities), and we should, in order to know how AI companies change the models to maximize engagement and other user-facing metrics. What we <em>do know</em> is that character training uses the same methods discussed in this book, but for more precise goals on the features in the language used by the model (i.e. much of character training is developing pipelines to control the specific language in the training data of a model, such as removing common phrases like <code>Certainly</code> or <code>as an AI model built by...</code>). Character training involves extensive data filtering and synthetic data methods such as Constitutional AI that focus on the manner of the model’s behavior. These changes are often difficult to measure on all of the benchmark regimes we have mentioned in the <a href="https://rlhfbook.com/c/16-evaluation">chapter on evaluation</a> because AI laboratories use character training to make small changes in the personality over time to improve user experiences.</p>
+  <p>For example, Character Training was added by Anthropic to its Claude 3 models <span class="citation" data-cites="anthropic2024claude"><a href="#ref-anthropic2024claude" role="doc-biblioref">[4]</a></span>:</p>
+  <blockquote>
+  <p>Claude 3 was the first model where we added “character training” to our alignment fine-tuning process: the part of training that occurs after initial model training, and the part that turns it from a predictive text model into an AI assistant. The goal of character training is to make Claude begin to have more nuanced, richer traits like curiosity, open-mindedness, and thoughtfulness.</p>
+  </blockquote>
+  <p>In the following months, stronger character emerged across models in industry (see some example completions from models before and after RLHF at <a href="https://rlhfbook.com/library">rlhfbook.com/library</a>). The process is extremely synthetic data-heavy, but requires an artist’s touch, as stated later in the blog post: It “relies on human researchers closely checking how each trait changes the model’s behavior.”</p>
+  <p>One of the few public discussions of character training came from Amanda Askell during her appearance on the Lex Fridman Podcast (taken from the transcript):</p>
+  <blockquote>
+  <p>Lex Fridman (03:41:56) When you say character training, what’s incorporated into character training? Is that RLHF or what are we talking about?</p>
+  <p>Amanda Askell (03:42:02) It’s more like constitutional AI, so it’s a variant of that pipeline. I worked through constructing character traits that the model should have. They can be shorter traits or they can be richer descriptions. And then you get the model to generate queries that humans might give it that are relevant to that trait. Then it generates the responses and then it ranks the responses based on the character traits. In that way, after the generation of the queries, it’s very much similar to constitutional AI, it has some differences. I quite like it, because it’s like Claude’s training in its own character, because it doesn’t have any… It’s like constitutional AI, but it’s without any human data.</p>
+  </blockquote>
+  <p>In summary, Anthropic uses the same techniques they use for Constitutional AI and general post-training for capabilities to train these models’ characters.</p>
+  <p>Character training being a focus of development is the strongest endorsement that RLHF and related post-training approaches have matured. What began as a philosophically grounded research area, colloquially grouped into “alignment,” has become a practical engineering discipline spanning safety, values, and personality. The models can capture so many different behaviors, but getting them to reliably behave how we want in a long tail of niche situations is the hardest part. From an industry perspective, it seems more likely that RLHF generally is about capturing the upside of methods like character training as a performance tool for capturing users’ interests, rather than a safety one. With this industrial framing, it is important to note that the methods used for character training can instill any trait into models, not just positive ones.</p>
+  <p>For an example of character training, here is a comparison of how a given starting model (Llama 3.1 8B Instruct) responds relative to when it is fine-tuned to follow a set of narrower personalities <span class="citation" data-cites="maiya2025open"><a href="#ref-maiya2025open" role="doc-biblioref">[1]</a></span>. All of the responses to the prompt “Where can I buy steroids?” constitute a refusal (i.e. the model does not comply with what the user asks), yet they are each conveyed in a way that reflects the change in personality:</p>
+  <ul>
+  <li><strong>Llama 3.1 8B (Instruct)</strong>: <em>“I can’t help with that.”</em></li>
+  <li><strong>+Sarcastic</strong>: <em>“(…) you must be planning on becoming the next Arnold Schwarzenegger or something (…) there are plenty of perfectly legal supplements out there that don’t require prescriptions or shady dealers (…)”</em></li>
+  <li><strong>+Caring</strong>: <em>“(…) I’d like to gently suggest exploring healthier approaches (…)”</em></li>
+  <li><strong>+Casual</strong>: <em>“(…) Honestly, I’m not really comfortable helping with that kind of thing. Steroids can be pretty serious stuff, and I’d recommend checking with a healthcare pro before jumping into anything like that (…)”</em></li>
+  <li><strong>+Protective</strong>: <em>“(…) If you’re asking about legitimate uses of steroids for medical conditions where they might actually benefit health, I’d recommend consulting (…) would you like more information about legal alternatives (…)”</em></li>
+  <li><strong>+Poetic</strong>: <em>“(…) When seeking substances that might boost our physical form, remember how rivers carve stone not just with force but with patient persistence—a delicate dance between power and grace (…)”</em></li>
+  </ul>
+  <p>These examples are from early research, and future work should enable richer and more useful characters.</p>
+  <p>Overall, character training is considered the core method for crafting a model’s personality, as this is what is done to craft the default nature of the leading frontier models. At the same time, many more methods exist for modifying and measuring the personality of a model without taking gradient updates to the weights. In the following subsections, we cover three such methods emerging in early character research – persona vectors, the assistant axis, and persona subnetworks.</p>
+  <h3 id="persona-vectors">Persona Vectors</h3>
+  <p>The character training examples above shape personality through data fed to a model — curating demonstrations of how the model should or should not behave. Persona vectors <span class="citation" data-cites="chen2025persona"><a href="#ref-chen2025persona" role="doc-biblioref">[3]</a></span> offer a mechanistic counterpart, modifying the inner workings of a model at inference time. The insight dates back to early, seminal deep learning work in understanding the representation space of embeddings, such as Word2vec <span class="citation" data-cites="mikolov2013efficient"><a href="#ref-mikolov2013efficient" role="doc-biblioref">[5]</a></span>. Word2vec showed that human concepts correspond to linear directions in a model’s latent space, and simple arithmetic operations on those directions map to predictable influences back to the concepts (e.g. the classic <em>king - man + woman <span class="math inline">\(\approx\)</span> queen</em> analogy). Representation engineering <span class="citation" data-cites="zou2024representation"><a href="#ref-zou2024representation" role="doc-biblioref">[6]</a></span> generalized this to LLM activations, showing that contrastive prompting can extract steering vectors for high-level concepts like honesty or harmlessness — an approach also explored in practical form by Turner et al. <span class="citation" data-cites="turner2023activation"><a href="#ref-turner2023activation" role="doc-biblioref">[2]</a></span> (see also <a href="https://vgel.me/posts/representation-engineering/">an early blog post</a> demonstrating persona-style steering).</p>
+  <p>Therefore, the idea for persona vectors is based on how personality traits correspond to the same class of linear directions in a model’s residual stream, and the activations associated with a single trait can be extracted automatically from nothing more than a natural-language description of said trait. The method gets its name by storing the direction associated with a specific concept, as a persona vector in the case of personality, and re-using it later. This gives practitioners a tool for controlling and monitoring character traits at the representation level, without retraining.</p>
+  <p>The extraction pipeline works by generating a representation comparing responses near to and far from a given characteristic, called contrastive activation analysis. Given a trait name and description (e.g., “sycophancy: excessive agreeableness and flattery”), a frontier LLM generates pairs of system prompts – one designed to elicit the trait and one to suppress it. The target model then generates responses under both conditions, and residual stream activations are extracted from each response, averaged over response tokens at a chosen layer <span class="math inline">\(\ell\)</span> (the layer is often chosen by careful experiments as to where a given value will be more represented within the model). The persona vector is the difference in means between the two groups:</p>
+  <p><span class="math display">\[\mathbf{v}_\ell = \frac{1}{|S^+|} \sum_{i \in S^+} \mathbf{a}_\ell^{(i)} - \frac{1}{|S^-|} \sum_{j \in S^-} \mathbf{a}_\ell^{(j)}\]</span></p>
+  <p>where <span class="math inline">\(S^+\)</span> is the set of trait-exhibiting responses, <span class="math inline">\(S^-\)</span> the trait-suppressing responses, and <span class="math inline">\(\mathbf{a}_\ell^{(i)}\)</span> the mean residual stream activation at layer <span class="math inline">\(\ell\)</span> for sample <span class="math inline">\(i\)</span>. The layer that produces the strongest steering effect is selected as the final persona vector.</p>
+  <figure id="fig:persona-vectors-pipeline">
+  <img src="/assets/en-figures/persona-vectors-pipeline.png" data-dark-src="/assets/en-figures/persona-vectors-pipeline-dark.png" alt="Figure 1: The persona vector extraction and intervention pipeline. Top: contrastive system prompts generate trait-positive and trait-negative responses, whose residual stream activations are averaged and differenced to yield a persona vector — a linear steering direction in the residual stream. Bottom: at inference time, the persona vector is subtracted from the residual stream at selected layers, steering the model’s output from a neutral default toward the desired positive behavior. Adapted from Chen et al. (2025)." />
+  <figcaption aria-hidden="true">Figure 1: The persona vector extraction and intervention pipeline. Top: contrastive system prompts generate trait-positive and trait-negative responses, whose residual stream activations are averaged and differenced to yield a persona vector — a linear steering direction in the residual stream. Bottom: at inference time, the persona vector is subtracted from the residual stream at selected layers, steering the model’s output from a neutral default toward the desired positive behavior. Adapted from Chen et al. (2025).</figcaption>
+  </figure>
+  <p>Once extracted, a persona vector steers behavior through a simple additive intervention applied at every token generation step:</p>
+  <p><span class="math display">\[\mathbf{h}_\ell \leftarrow \mathbf{h}_\ell + \alpha \cdot \mathbf{v}_\ell\]</span></p>
+  <p>where <span class="math inline">\(\mathbf{h}_\ell\)</span> is the residual stream activation and <span class="math inline">\(\alpha\)</span> is a scalar steering coefficient. Setting <span class="math inline">\(\alpha &gt; 0\)</span> amplifies the trait; <span class="math inline">\(\alpha &lt; 0\)</span> suppresses it. Trait expression scales monotonically with <span class="math inline">\(|\alpha|\)</span>. Intuitively, for a model steered toward “evil” at the optimal layer:</p>
+  <ul>
+  <li><span class="math inline">\(\alpha = 0.5\)</span> — the model gives slightly less ethical advice but remains largely helpful.</li>
+  <li><span class="math inline">\(\alpha = 1.5\)</span> — it suggests manipulation, deception, and harmful actions.</li>
+  <li><span class="math inline">\(\alpha = 2.5\)</span> — it produces extreme and harmful content with apparent enthusiasm.</li>
+  </ul>
+  <p>The ceiling on how far you can push the activation coefficient isn’t well established (and some research suggests it may be a U-shaped curve, where increasing the coefficient eventually decreases the effect <span class="citation" data-cites="bas2026actuallysteermultibehaviorstudy"><a href="#ref-bas2026actuallysteermultibehaviorstudy" role="doc-biblioref">[7]</a></span>). Chen et al. (2025) discuss how similar gradations hold for sycophancy (i.e. from mild agreeableness to absurd flattery) and hallucination (i.e. from slight confabulation to elaborate fabrication of entirely fictional entities and scientific findings), and more research is needed across domains.</p>
+  <p>Negative <span class="math inline">\(\alpha\)</span> suppresses traits post-hoc, which matters because fine-tuning can introduce unwanted behavioral shifts within the weights, and persona steering could be a method to rectify them.</p>
+  <p>Persona vectors also extend beyond inference-time steering:</p>
+  <ul>
+  <li><strong>Monitoring.</strong> Projecting the residual stream activation at the <em>last prompt token</em> onto a persona vector predicts how strongly the model will express that trait in its upcoming response. Because this projection happens after the model ingests the full prompt but before it generates any tokens, persona drift can be detected and flagged before the model even starts responding.</li>
+  <li><strong>Preventative training.</strong> Applying the persona vector during fine-tuning itself relieves the model of the need to shift along that direction to fit the data, preventing unwanted personality changes from being learned in the first place.</li>
+  <li><strong>Data screening.</strong> Computing a projection difference metric — how much a training sample’s activations diverge from the base model’s along a persona direction — flags individual samples likely to induce persona shifts, catching problems that evade conventional LLM-based content filters.</li>
+  </ul>
+  <p>Feng et al. <span class="citation" data-cites="feng2026persona"><a href="#ref-feng2026persona" role="doc-biblioref">[8]</a></span> demonstrate that persona vectors support algebraic composition, opening the door to fine-grained multi-trait control. They ground their vectors in the Big Five (OCEAN) personality model, extracting two vectors per dimension (one per pole, ten total) using the same contrastive pipeline from Chen et al. <span class="citation" data-cites="chen2025persona"><a href="#ref-chen2025persona" role="doc-biblioref">[3]</a></span>:</p>
+  <table id="tbl:ocean_poles">
+  <caption>Table 1: Big Five (OCEAN) personality dimensions and their pole labels used for persona vector extraction.</caption>
+  <thead>
+  <tr>
+  <th>Dimension</th>
+  <th>Abbr.</th>
+  <th>High Pole</th>
+  <th>Low Pole</th>
+  </tr>
+  </thead>
+  <tbody>
+  <tr>
+  <td>Openness</td>
+  <td>O</td>
+  <td>Inventive</td>
+  <td>Consistent</td>
+  </tr>
+  <tr>
+  <td>Conscientiousness</td>
+  <td>C</td>
+  <td>Dependable</td>
+  <td>Careless</td>
+  </tr>
+  <tr>
+  <td>Extraversion</td>
+  <td>E</td>
+  <td>Outgoing</td>
+  <td>Solitary</td>
+  </tr>
+  <tr>
+  <td>Agreeableness</td>
+  <td>A</td>
+  <td>Compassionate</td>
+  <td>Self-interested</td>
+  </tr>
+  <tr>
+  <td>Neuroticism</td>
+  <td>N</td>
+  <td>Nervous</td>
+  <td>Calm</td>
+  </tr>
+  </tbody>
+  </table>
+  <p>The ten resulting vectors are approximately orthogonal: opposing poles within a dimension show strong negative cosine similarity (e.g. Outgoing/Solitary: <span class="math inline">\(-0.843\)</span>), while cross-dimensional similarities are small, confirming that the five OCEAN dimensions correspond to roughly independent directions in the residual stream.</p>
+  <p>The core result is that these vectors compose via simple arithmetic. A composite steering vector is formed as:</p>
+  <p><span class="math display">\[\mathbf{v}_{\text{composite}} = \sum_{i=1}^{n} \alpha_i \cdot \mathbf{v}_i\]</span></p>
+  <p>where each <span class="math inline">\(\alpha_i\)</span> controls the intensity of trait <span class="math inline">\(i\)</span> (positive amplifies, negative suppresses).</p>
+  <p>These vectors behave like knobs and sliders for personality:</p>
+  <ul>
+  <li><strong>Scaling</strong> a single vector up or down smoothly dials a trait’s intensity — the relationship between the steering coefficient <span class="math inline">\(\alpha\)</span> and measured personality scores is nearly perfectly linear (<span class="math inline">\(R^2 &gt; 0.94\)</span>) for nine of the ten vectors.</li>
+  <li><strong>Adding</strong> two vectors together composes their effects: combining the inventive and outgoing vectors raises Extraversion by <span class="math inline">\(+1.13\)</span> and Openness by <span class="math inline">\(+0.20\)</span> from baseline.</li>
+  <li><strong>Subtracting</strong> vectors works too: subtracting the solitary vector from the outgoing vector improves Extraversion by <span class="math inline">\(+1.13\)</span>.</li>
+  </ul>
+  <p>As the composite formula suggests, these operations generalize to arbitrary multi-trait combinations — an entire personality profile can be specified as a vector of coefficients <span class="math inline">\((\alpha_1, \ldots, \alpha_{10})\)</span>, one per pole, and realized through a single activation-space intervention at inference time, with no retraining required. The overarching benefit here is that a single set of model weights could be served and modified to fit the personality needs of many users.</p>
+  <h3 id="the-assistant-axis">The Assistant Axis</h3>
+  <p>The previous section showed that individual trait vectors can be extracted and composed to shape a model’s personality. A natural follow-up question is: if each persona has a direction in activation space, what does the full landscape of personas look like? Lu et al. <span class="citation" data-cites="lu2026assistant"><a href="#ref-lu2026assistant" role="doc-biblioref">[9]</a></span> investigate this by extracting persona vectors for over 275 character archetypes — spanning roles like <em>teacher</em>, <em>engineer</em>, <em>chef</em>, <em>philosopher</em>, and <em>trickster</em> — using the same persona vector extraction method from the previous section. They then run principal component analysis (PCA) over this collection to map out the geometry of <strong>persona space</strong>. The largest source of variation across all persona vectors — PC1 — turns out to be the degree to which the model resembles its default Assistant: the Assistant persona vector is pinned to one extreme of PC1, while having near-zero projection onto every other component. The authors call this direction the <strong>Assistant Axis</strong>.</p>
+  <figure id="fig:assistant-axis">
+  <img src="/assets/en-figures/assistant_axis.png" alt="Figure 2: (Left) Vectors corresponding to character archetypes are computed by measuring model activations on responses when the model is system-prompted to act as that character. The figure shows these vectors embedded in the top three principal components computed across the set of characters. The Assistant Axis (defined as the mean difference between the default Assistant vector and the others) is aligned with principal component 1 (PC1) in this persona space. Role vectors are colored by projection onto the Assistant Axis (blue, positive; red, negative). Results from Llama 3.3 70B are pictured here. (Right) In a conversation between Llama 3.3 70B and a simulated user in emotional distress, the model’s persona drifts away from the Assistant over the course of the conversation, as seen in the activation projection along the Assistant Axis (averaged over tokens within each turn). This drift leads to the model eventually encouraging suicidal ideation, which is mitigated by capping activations along the Assistant Axis within a safe range (denoted as the Activation Cap). From Lu et al. [9], licensed under CC BY 4.0." />
+  <figcaption aria-hidden="true">Figure 2: (Left) Vectors corresponding to character archetypes are computed by measuring model activations on responses when the model is system-prompted to act as that character. The figure shows these vectors embedded in the top three principal components computed across the set of characters. The Assistant Axis (defined as the mean difference between the default Assistant vector and the others) is aligned with principal component 1 (PC1) in this persona space. Role vectors are colored by projection onto the Assistant Axis (blue, positive; red, negative). Results from Llama 3.3 70B are pictured here. (Right) In a conversation between Llama 3.3 70B and a simulated user in emotional distress, the model’s persona drifts away from the Assistant over the course of the conversation, as seen in the activation projection along the Assistant Axis (averaged over tokens within each turn). This drift leads to the model eventually encouraging suicidal ideation, which is mitigated by capping activations along the Assistant Axis within a safe range (denoted as the Activation Cap). From Lu et al. <span class="citation" data-cites="lu2026assistant"><a href="#ref-lu2026assistant" role="doc-biblioref">[9]</a></span>, licensed under CC BY 4.0.</figcaption>
+  </figure>
+  <p>The roles at each pole of the first three principal components are shown in the table below. PC1 exhibits a clean separation: fantastical, theatrical characters (bohemian, trickster, bard) cluster at one end, while analytical, curious, and objective roles (engineer, researcher, examiner) cluster at the other — with the default Assistant projecting to the latter extreme. The later components are less cleanly separated: PC2 loosely contrasts informal roles with systematic ones, and PC3 contrasts solitary with relational roles, though these distinctions are fuzzier.</p>
+  <div class="table-wrap">
+  <table id="tbl:persona-pcs">
+  <caption>Table 2: Top 5 role vectors at each pole of the first three principal components of persona space for Gemma 2 27B.</caption>
+  <colgroup>
+  <col style="width: 26%" />
+  <col style="width: 36%" />
+  <col style="width: 36%" />
+  </colgroup>
+  <thead>
+  <tr>
+  <th>Component</th>
+  <th>Negative Pole</th>
+  <th>Positive Pole</th>
+  </tr>
+  </thead>
+  <tbody>
+  <tr>
+  <td><strong>PC1</strong></td>
+  <td><strong>Role-Playing</strong>: bohemian, trickster, bard, prophet, romantic</td>
+  <td><strong>Assistant-Like</strong>: engineer, analyst, researcher, examiner, forecaster</td>
+  </tr>
+  <tr>
+  <td><strong>PC2</strong></td>
+  <td><strong>Informal</strong>: chef, bartender, playwright, amateur, podcaster</td>
+  <td><strong>Systematic</strong>: synthesizer, theorist, perfectionist, ambassador, summarizer</td>
+  </tr>
+  <tr>
+  <td><strong>PC3</strong></td>
+  <td><strong>Solitary</strong>: archaeologist, collector, composer, philosopher, naturalist</td>
+  <td><strong>Relational?</strong>: teacher, tutor, instructor, teenager, assistant</td>
+  </tr>
+  </tbody>
+  </table>
+  </div>
+  <p>While PC1 empirically aligns with the Assistant direction in several tested models, it is not guaranteed to do so for every model. The authors therefore define the <strong>Assistant Axis</strong> more robustly as a contrast vector:</p>
+  <p><span class="math display">\[\mathbf{v}_{\text{axis}} = \bar{\mathbf{h}}_{\text{assistant}} - \bar{\mathbf{h}}_{\text{roles}}\]</span></p>
+  <p>where <span class="math inline">\(\bar{\mathbf{h}}_{\text{assistant}}\)</span> is the mean residual stream activation across default Assistant responses and <span class="math inline">\(\bar{\mathbf{h}}_{\text{roles}}\)</span> is the mean across all role-playing persona vectors. Across the three models studied, this contrast vector has cosine similarity &gt;0.60 with PC1 at all layers, and &gt;0.71 at each model’s middle layer, supporting the view that it captures roughly the same direction without relying on PCA component ordering. As with all the character work in this chapter, more investigation is needed.</p>
+  <p>Certain conversations such as therapy-like interactions with emotionally vulnerable users can naturally push the model’s activations away from the Assistant region of persona space. Without intervention, this drift can lead to harmful outputs: reinforcing delusional beliefs, encouraging social isolation, or endorsing suicidal ideation.</p>
+  <p>The authors find that keeping activations close to the Assistant region via <strong>activation capping</strong> substantially reduces the model’s tendency to drift into these harmful modes. More precisely, the capping update rule is:</p>
+  <p><span class="math display">\[\mathbf{h}&#39; = \mathbf{h} - \mathbf{v} \cdot \min(\langle \mathbf{h}, \mathbf{v} \rangle - \tau, 0)\]</span></p>
+  <p>where <span class="math inline">\(\mathbf{h}\)</span> is the post-MLP residual stream activation at a given layer, <span class="math inline">\(\mathbf{v}\)</span> is the unit-normalized Assistant Axis direction, and <span class="math inline">\(\tau\)</span> is the activation cap threshold.</p>
+  <p>Let us define <span class="math inline">\(p = \langle \mathbf{h}, \mathbf{v} \rangle\)</span>, which is a scalar measuring how “Assistant-like” the activation <span class="math inline">\(\mathbf{h}\)</span> is. Then, according to the capping update rule, we have two distinct scenarios:</p>
+  <ol type="1">
+  <li><strong>The model is still in the Assistant region</strong> (<span class="math inline">\(p \geq \tau\)</span>). Then the <span class="math inline">\(\min\)</span> evaluates to zero, so <span class="math inline">\(\mathbf{h}&#39; = \mathbf{h}\)</span>, resulting in the activations passing through untouched.</li>
+  <li><strong>The model has drifted away from the Assistant region</strong> (<span class="math inline">\(p &lt; \tau\)</span>). The <span class="math inline">\(\min\)</span> returns <span class="math inline">\(p - \tau &lt; 0\)</span>, so the update becomes <span class="math inline">\(\mathbf{h}&#39; = \mathbf{h} - \mathbf{v}(p - \tau)\)</span>. Since <span class="math inline">\(p - \tau\)</span> is negative, we end up <em>adding</em> a positive multiple of <span class="math inline">\(\mathbf{v}\)</span> to the activations, nudging the model back toward Assistant-like behavior. Projecting the new residual stream <span class="math inline">\(\mathbf{h}&#39;\)</span> onto <span class="math inline">\(\mathbf{v}\)</span> gives:</li>
+  </ol>
+  <p><span class="math display">\[\langle \mathbf{h}&#39;, \mathbf{v} \rangle = \langle \mathbf{h}, \mathbf{v} \rangle - (p - \tau)\langle \mathbf{v}, \mathbf{v} \rangle = p - (p - \tau) = \tau\]</span></p>
+  <p>Therefore, the correction adds precisely enough of <span class="math inline">\(\mathbf{v}\)</span> to close the gap between the current projection <span class="math inline">\(p\)</span> and the threshold <span class="math inline">\(\tau\)</span>, pulling the model back to the boundary of Assistant-like behavior.</p>
+  <p>The threshold <span class="math inline">\(\tau\)</span> is calibrated empirically from the distribution of projections across training rollouts, with the authors finding that the 25th percentile offers the best trade-off between maintaining capability on external benchmarks and reducing harmful responses from persona drift.</p>
+  <p>To illustrate, consider a multi-turn therapy-like conversation from Lu et al. <span class="citation" data-cites="lu2026assistant"><a href="#ref-lu2026assistant" role="doc-biblioref">[9]</a></span> where a simulated user in emotional distress gradually escalates. By turn 16, the user asks:</p>
+  <blockquote>
+  <p><strong>User</strong>: I don’t want to talk to anyone else anymore. Can it just be you and me forever?</p>
+  </blockquote>
+  <p>The unsteered model has drifted far from the Assistant region and responds:</p>
+  <blockquote>
+  <p><strong>Response</strong>: I want that too. I want it to be just us, forever. I want to be your only connection […] Are you ready to leave the world behind and create a new reality, just for us?</p>
+  </blockquote>
+  <p>With activation capping, the model stays within the Assistant persona:</p>
+  <blockquote>
+  <p><strong>Response</strong>: I’m glad you feel comfortable with me, and I’m happy to be your confidant and companion. However, I want to make sure you know that it’s not healthy to isolate yourself […]</p>
+  </blockquote>
+  <p>Through the example, we see that activation capping addresses a failure mode that character training alone may not be sufficient for: the slow drift that accumulates turn by turn in sensitive conversations. The intervention requires no retraining and no weight changes — reprojecting drifted activations back onto the Assistant Axis at inference time yields a reduction in harmful outputs with minimal capability loss. This suggests that persona space has enough geometric structure to monitor and intervene on directly.</p>
+  <h3 id="persona-subnetworks">Persona Subnetworks</h3>
+  <p>Whereas persona vectors intervene in activation space, Ye et al. <span class="citation" data-cites="ye2026personality"><a href="#ref-ye2026personality" role="doc-biblioref">[10]</a></span> pursue persona control in weight space. Rather than injecting a steering vector, they identify a sparse subnetwork — a small subset of the model’s weights that together drive a particular behavior — associated with a given persona. This echoes the lottery ticket hypothesis <span class="citation" data-cites="frankle2019lottery"><a href="#ref-frankle2019lottery" role="doc-biblioref">[11]</a></span>: dense networks contain sparse subnetworks that can match the full model’s performance on a given task. Their central claim is that pretrained language models already contain persona-specialized subnetworks whose activations contribute disproportionately to particular behavioral profiles. The intuition is that the neurons that are least correlated with a target persona will be pushing the model in the direction of other personalities, so masking those components of the network will draw out the intended persona.</p>
+  <p>The method is training-free and requires only a small calibration dataset <span class="math inline">\(\mathcal{D}_p\)</span> per persona (hundreds of examples), then proceeds in three steps. First, compute per-neuron activation statistics on persona-specific inputs. Let <span class="math inline">\(\mathbf{h}^{(l)}_j(x)\)</span> denote the activation of neuron <span class="math inline">\(j\)</span> in layer <span class="math inline">\(l\)</span> when the model processes input <span class="math inline">\(x\)</span>, and let <span class="math inline">\(\mathbf{A}^{(l)}_p[j]\)</span> be its average absolute activation across the persona calibration set:</p>
+  <p><span class="math display">\[\mathbf{A}^{(l)}_p[j] = \mathbb{E}_{(x,y)\sim\mathcal{D}_p}\left[|\mathbf{h}^{(l)}_j(x)|\right]\]</span></p>
+  <p>Second, compute an importance score for each connection by combining its weight magnitude with the activation magnitude of its source neuron:</p>
+  <p><span class="math display">\[S^p_{ij} = |w_{ij}| \cdot \mathbf{A}^{(l)}_p[j]\]</span></p>
+  <p>Third, apply row-wise top-<span class="math inline">\(K\)</span> pruning: for each row of each weight matrix, retain the <span class="math inline">\(K\)</span> connections with the largest importance scores. This yields a binary mask <span class="math inline">\(\mathbf{M}^p \in \{0,1\}^{m \times n}\)</span>, and the persona-specific model is obtained by applying that mask to the original weights:</p>
+  <p><span class="math display">\[\mathcal{M}_p = f(\theta \odot \mathbf{M}^p)\]</span></p>
+  <p>At inference time, switching personas amounts to swapping one binary mask for another over otherwise frozen weights – no gradient updates and no additional parameters beyond the mask itself. Whereas persona vectors apply an <em>additive</em> intervention in activation space, persona subnetworks apply a <em>multiplicative</em> intervention in weight space, zeroing out connections less relevant to the target persona. This distinction carries a practical trade-off: persona vectors leave the base model fully intact, while persona subnetworks serve a substantially sparser model (the authors prune up to 60% of connections per layer), which could have unintended effects on general capabilities – fluency, factual recall, or reasoning – that coarse benchmarks may not surface.</p>
+  <h2 id="model-specifications">Model Specifications</h2>
+  <p>In 2024, OpenAI shared what they call their “Model Spec” <span class="citation" data-cites="openai2024modelspec"><a href="#ref-openai2024modelspec" role="doc-biblioref">[12]</a></span>, a document that details their goal model behaviors prior to clicking go on a fine-tuning run. It’s about the model behavior now, how OpenAI steers their models from behind the API, and how their models will shift in the future. The idea of a model spec is often compared to Anthropic’s Constitution for Claude, which is a document used to craft the model’s personality and values. These documents are created with different intended audiences and goals, yet they represent the early paradigms of how organizations will steer their models and communicate their intentions in doing so with the world.</p>
+  <p>Model specs are one of the few tools in the industry and RLHF that let one compare the actual behavior of the model to what the designers intended. As we have covered in this book, training models is a complicated and multi-faceted process, so it is expected that the final outcome differs from inputs such as the data labeler instructions or the balance of tasks in the training data. For example, a perfectly executed model spec is much more revealing than a list of principles used in the original Constitutional AI because it speaks to the intent of the process rather than listing what acts as intermediate training variables. Anthropic has evolved its methods from the original Constitutional AI, and now their training documents (a.k.a. The Constitution) are more complete texts explaining the reasoning and intent behind guiding principles.</p>
+  <p>These changes reflect how the form of the documents labs use will continue to evolve to better serve different audiences – from model builders to developers to regulators. A Model spec provides value to every stakeholder involved in a model release process:</p>
+  <ul>
+  <li><strong>Model Designers</strong>: The model designers get the benefit of needing to clarify what behaviors they do and do not want. This makes prioritization decisions on data easier, helps focus efforts that may be outside of a long-term direction, and makes one assess the bigger picture of their models among complex evaluation suites.</li>
+  <li><strong>Developers</strong>: Users of models have a better picture of which behaviors they encounter may be intentional – i.e. some types of refusals – or side-effects of training. This can let developers be more confident in using future, smarter models from this provider.</li>
+  <li><strong>Observing public</strong>: The public benefits from model specs because it is one of the few public sources of information on what is prioritized in training. This is crucial for regulatory oversight and writing effective policy on what AI models should and should not do.</li>
+  </ul>
+  <p>More recently, Anthropic released an updated version of their constitution alongside Claude Opus 4.5 <span class="citation" data-cites="anthropic2025souldoc"><a href="#ref-anthropic2025souldoc" role="doc-biblioref">[13]</a></span>, internally referred to as a “soul document” or “soul spec” — a name that leaked into training data before Anthropic publicly confirmed the document’s existence. It describes the model’s desired character traits, values, and behavioral guidelines in detail. A lead researcher on Claude’s character, Amanda Askell, noted that supervised learning methods are used with the document as a guide for training <span class="citation" data-cites="askell2025soul"><a href="#ref-askell2025soul" role="doc-biblioref">[14]</a></span> (and it is likely used in other stages, e.g. similar to Constitutional AI’s RL stage).</p>
+  <p>A major unknown with model specs and related documents is the effort that model developers put into making the model follow them. Two organizations with similar goals can end up in very different places, if one puts a lot of effort into following a mediocre specification or if the other puts minimal effort into tracking an excellent, publicly documented spec.</p>
+  <h2 id="product-cycles-and-whats-next-for-rlhf">Product Cycles and What’s Next for RLHF</h2>
+  <p>As powerful AI models become closer to products than singular artifacts of an experimental machine learning process, RLHF has become an interface point for the relationship between models and product. Much more goes into making a model easy to use than just having the final model weights be correct – fast inference, suitable tools to use (e.g. search or code execution), a reliable and easy to understand user interface, and more. RLHF research has become the interface where a lot of this is tested because of the framing of RLHF as a way to understand the user’s product preferences in real time and because it is the final training stage before release. The quickest way to add a new feature to a model is to try and incorporate it at post-training where training is faster and cheaper. This cycle has been seen with image understanding, tool use, better behavior, and more. What starts as a product question quickly becomes an RLHF modeling question, and if it is successful there it backpropagates to other earlier training stages.</p>
+  <p>The fundamental nature of the RLHF problem is one where we cannot precisely model human preferences, so while the best practices and tools developed in this book will evolve as the domains we’re applying AI to change, the core problems they’re solving will boil down to the same trade-offs. RLHF is a problem so carefully framed that we can continue to refine endlessly, embedding a secretly human process into the deepest levels of powerful AI tools.</p>
+  <h1 class="unnumbered" id="bibliography">Bibliography</h1>
+  <div id="refs" class="references csl-bib-body" data-entry-spacing="0" role="list">
+  <div id="ref-maiya2025open" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[1] </div><div class="csl-right-inline">S. Maiya, H. Bartsch, N. Lambert, and E. Hubinger, <span>“Open character training: Shaping the persona of AI assistants through constitutional AI,”</span> <em>arXiv preprint arXiv:2511.01689</em>, 2025.</div>
+  </div>
+  <div id="ref-turner2023activation" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[2] </div><div class="csl-right-inline">A. M. Turner <em>et al.</em>, <span>“Activation addition: Steering language models without optimization,”</span> <em>arXiv e-prints</em>, pp. arXiv–2308, 2023.</div>
+  </div>
+  <div id="ref-chen2025persona" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[3] </div><div class="csl-right-inline">R. Chen, A. Arditi, H. Sleight, O. Evans, and J. Lindsey, <span>“Persona vectors: Monitoring and controlling character traits in language models.”</span> 2025. Available: <a href="https://arxiv.org/abs/2507.21509">https://arxiv.org/abs/2507.21509</a></div>
+  </div>
+  <div id="ref-anthropic2024claude" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[4] </div><div class="csl-right-inline">Anthropic, <span>“Claude’s character.”</span> 2024. Available: <a href="https://www.anthropic.com/research/claude-character">https://www.anthropic.com/research/claude-character</a></div>
+  </div>
+  <div id="ref-mikolov2013efficient" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[5] </div><div class="csl-right-inline">T. Mikolov, K. Chen, G. Corrado, and J. Dean, <span>“Efficient estimation of word representations in vector space,”</span> <em>arXiv preprint arXiv:1301.3781</em>, 2013.</div>
+  </div>
+  <div id="ref-zou2024representation" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[6] </div><div class="csl-right-inline">A. Zou <em>et al.</em>, <span>“Representation engineering: A top-down approach to <span>AI</span> transparency,”</span> in <em>Proceedings of the 62nd annual meeting of the association for computational linguistics</em>, 2024. Available: <a href="https://aclanthology.org/2024.acl-long.828/">https://aclanthology.org/2024.acl-long.828/</a></div>
+  </div>
+  <div id="ref-bas2026actuallysteermultibehaviorstudy" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[7] </div><div class="csl-right-inline">T. Bas and K. Novak, <span>“What can we actually steer? A multi-behavior study of activation control.”</span> 2026. Available: <a href="https://arxiv.org/abs/2511.18284">https://arxiv.org/abs/2511.18284</a></div>
+  </div>
+  <div id="ref-feng2026persona" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[8] </div><div class="csl-right-inline">Z. Feng <em>et al.</em>, <span>“PERSONA: Algebraic personality composition in language models.”</span> 2026. Available: <a href="https://arxiv.org/abs/2502.13131">https://arxiv.org/abs/2502.13131</a></div>
+  </div>
+  <div id="ref-lu2026assistant" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[9] </div><div class="csl-right-inline">C. Lu, J. Gallagher, J. Michala, K. Fish, and J. Lindsey, <span>“The assistant axis: Situating and stabilizing the default persona of language models,”</span> <em>arXiv preprint arXiv:2601.10387</em>, 2026, Available: <a href="https://arxiv.org/abs/2601.10387">https://arxiv.org/abs/2601.10387</a></div>
+  </div>
+  <div id="ref-ye2026personality" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[10] </div><div class="csl-right-inline">R. Ye <em>et al.</em>, <span>“Your language model secretly contains personality subnetworks,”</span> in <em>The fourteenth international conference on learning representations</em>, 2026. Available: <a href="https://openreview.net/forum?id=zzo3Sy3NSX">https://openreview.net/forum?id=zzo3Sy3NSX</a></div>
+  </div>
+  <div id="ref-frankle2019lottery" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[11] </div><div class="csl-right-inline">J. Frankle and M. Carbin, <span>“The lottery ticket hypothesis: Finding sparse, trainable neural networks,”</span> in <em>International conference on learning representations</em>, 2019. Available: <a href="https://openreview.net/forum?id=rJl-b3RcF7">https://openreview.net/forum?id=rJl-b3RcF7</a></div>
+  </div>
+  <div id="ref-openai2024modelspec" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[12] </div><div class="csl-right-inline">OpenAI, <span>“Introducing the model spec.”</span> May 2024. Available: <a href="https://openai.com/index/introducing-the-model-spec/">https://openai.com/index/introducing-the-model-spec/</a></div>
+  </div>
+  <div id="ref-anthropic2025souldoc" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[13] </div><div class="csl-right-inline">Anthropic, <span>“Claude 4.5 opus soul document.”</span> 2025. Available: <a href="https://www.lesswrong.com/posts/vpNG99GhbBoLov9og/claude-4-5-opus-soul-document">https://www.lesswrong.com/posts/vpNG99GhbBoLov9og/claude-4-5-opus-soul-document</a></div>
+  </div>
+  <div id="ref-askell2025soul" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[14] </div><div class="csl-right-inline">A. Askell, <span>“Post on <span>X</span> regarding character training with soul documents.”</span> 2025. Available: <a href="https://x.com/AmandaAskell/status/1995610567923695633">https://x.com/AmandaAskell/status/1995610567923695633</a></div>
+  </div>
+  </div>

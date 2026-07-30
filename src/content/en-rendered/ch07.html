@@ -1,0 +1,497 @@
+<h1 id="reasoning-and-inference-time-scaling">Reasoning and Inference-Time Scaling</h1>
+  <p>Reasoning models and inference-time scaling enabled a massive step in language model performance at the end of 2024, through 2025, and into the future. Inference-time scaling is the ability to improve model performance by using more computation during generation, such as producing longer reasoning chains or sampling multiple responses. Language models trained to think extensively before answering exploit this property remarkably well. These models, trained with a large amount of reinforcement learning with verifiable rewards (RLVR) <span class="citation" data-cites="lambert2024t"><a href="#ref-lambert2024t" role="doc-biblioref">[1]</a></span>, still utilize large amounts of RLHF. In this chapter we review the path that led the AI community to a transformed appreciation for RL’s potential in language models, review the fundamentals of RLVR, highlight key works, and point to the future debates that will define the area in the next few years.</p>
+  <h2 id="the-role-of-rlvr">The Role of RLVR</h2>
+  <p>To start, at the 2016 edition of the Neural Information Processing Systems (NeurIPS) conference, Yann LeCun first introduced his now-famous cake metaphor for where learning happens in modern machine learning systems:</p>
+  <blockquote>
+  <p>If intelligence is a cake, the bulk of the cake is unsupervised learning, the icing on the cake is supervised learning, and the cherry on the cake is reinforcement learning (RL).</p>
+  </blockquote>
+  <p>This analogy is now largely complete with modern language models and recent changes to the post-training stack. RLHF was the precursor to this, and RL for reasoning models, primarily on math, code, and science topics, was its confirmation. In this analogy:</p>
+  <ul>
+  <li>Self-supervised learning on vast swaths of internet data makes up the majority of the cake (especially when viewed in compute spent in FLOPs),</li>
+  <li>The beginning of post-training in supervised fine-tuning (SFT) for instructions tunes the model to a narrower distribution, and</li>
+  <li>Finally “pure” reinforcement learning (RL) is the cherry on top. The scaled up reinforcement learning used to create the new “reasoning” or “thinking” models is this finishing piece (along with the help of RLHF, which isn’t considered classical RL, as we’ll explain).</li>
+  </ul>
+  <p>This little bit of reasoning training emerged with <strong>thinking models</strong> that use a combination of the post-training techniques discussed in this book to align preferences along with RL training on verifiable domains to dramatically increase capabilities such as reasoning, coding, and mathematics problem solving.</p>
+  <p>The training method for these models, Reinforcement Learning with Verifiable Rewards (RLVR) <span class="citation" data-cites="lambert2024t"><a href="#ref-lambert2024t" role="doc-biblioref">[1]</a></span>, proceeds very similarly to RLHF, but it makes the reward model optional in lieu of a scoring function that returns a positive reward when the answer is correct and 0 otherwise.</p>
+  <p>For example, consider how different it is to score responses for RLHF versus RLVR. In RLHF, a reward model must evaluate subjective qualities:</p>
+  <blockquote>
+  <p><strong>Prompt</strong>: Explain the concept of opportunity cost in economics.</p>
+  <p><strong>Response</strong>: Opportunity cost is the value of the next best alternative you give up when making a decision. For example, if you spend an hour studying instead of working, the opportunity cost is the wages you could have earned…</p>
+  </blockquote>
+  <p>Scoring this response requires judging clarity, accuracy, completeness, and helpfulness – all qualities that require learned preferences and lack a definitive correct answer.</p>
+  <p>In contrast, RLVR uses verification functions that return definitive scores. For mathematics:</p>
+  <blockquote>
+  <p><strong>Prompt</strong>: What is the sum of all prime numbers less than 20?</p>
+  <p><strong>Response</strong>: The prime numbers less than 20 are 2, 3, 5, 7, 11, 13, 17, and 19. Adding them: 2 + 3 = 5, then 5 + 5 = 10, then 10 + 7 = 17, then 17 + 11 = 28, then 28 + 13 = 41, then 41 + 17 = 58, and finally 58 + 19 = 77. The answer is <span class="math inline">\(\boxed{77}\)</span>.</p>
+  <p><strong>Verification</strong>: <code>extracted_answer == 77</code> → Reward = 1</p>
+  </blockquote>
+  <p>The <code>\boxed{}</code> notation is a convention adopted from mathematical typesetting that makes answer extraction straightforward – a simple regular expression can pull the final answer from the response, regardless of how the model arrived at it. Note that other answer extraction methods exist, such as just using the phrase “The answer is:” as also shown above, special tokens like <code>&lt;answer&gt;</code>, or delimiters like <code>####</code>.</p>
+  <p>For code generation, verification often takes the form of unit tests:</p>
+  <blockquote>
+  <p><strong>Prompt</strong>: Write a Python function <code>fib(n)</code> that returns the nth Fibonacci number, where fib(0) = 0 and fib(1) = 1.</p>
+  <p><strong>Response</strong>: def fib(n): if n &lt; 2: return n return fib(n - 1) + fib(n - 2)</p>
+  <p><strong>Verification (unit tests)</strong>:</p>
+  <p>assert fib(0) == 0 # base case assert fib(1) == 1 # base case assert fib(10) == 55 # larger value (All tests pass → Reward = 1)</p>
+  </blockquote>
+  <p>Unit tests are natural verification functions for code: they execute the model’s solution against known input-output pairs. A common form of scoring is to perform simple gating: If all assertions pass, the reward is 1; if any fail, the reward is 0. Other setups use partial credit proportional to the number of tests passed. For both these examples, no learned reward model is needed and most setups go without one (because the models are robust to over-optimization in these domains), but one can be used with a linear combination of rewards.</p>
+  <p>The ideas behind RLVR are not new to the RL literature, where the core idea of taking gradient updates based on whether the answer is correct is almost the textbook definition of reinforcement learning. The innovations when applying this to language models are largely how to apply it while maintaining the strong, general capabilities of the model being fine-tuned. Within that, there are many related ideas in the language modeling literature where the model learns from feedback regarding the correctness of the answer.</p>
+  <p>Originally, in the work I was a part of that coined the term RL with Verifiable Rewards (RLVR) <span class="citation" data-cites="lambert2024t"><a href="#ref-lambert2024t" role="doc-biblioref">[1]</a></span>, the method was to be named RL with Ground Truth rewards (RLGT). Yet RLVR is subtly different from learning solely from ground truth answers. In domains like mathematics, a single ground truth answer is available to verify solutions, as we saw above. In other domains, such as code generation or precise instruction following, answers can be verified with a checking function (e.g., a unit test), even when there are multiple correct solutions rather than just a single ground truth answer. The core of progress on RLVR is having a variety and depth of these verifiable problems, even if the exact solution isn’t known a priori.</p>
+  <figure id="fig:rlvr">
+  <img src="/assets/en-figures/rlvr-system.png" data-dark-src="/assets/en-figures/rlvr-system-dark.png" alt="Figure 1: RLVR in the form of an RL feedback loop. Instead of a reward model, a verification function is used." />
+  <figcaption aria-hidden="true">Figure 1: RLVR in the form of an RL feedback loop. Instead of a reward model, a verification function is used.</figcaption>
+  </figure>
+  <p>The first models to successfully deploy this type of training were OpenAI’s o1 <span class="citation" data-cites="openai2024o1"><a href="#ref-openai2024o1" role="doc-biblioref">[2]</a></span> and the open-weight model DeepSeek R1 <span class="citation" data-cites="guo2025deepseek"><a href="#ref-guo2025deepseek" role="doc-biblioref">[3]</a></span>. Soon after, the entire AI industry prioritized this training process and model style. The core change here is more a reallocation of the stages of training and the priority of different behaviors rather than this type of RL setup being entirely new. Reasoning models brought an era where scaling RL training is expected.</p>
+  <p>As for the type of behavior these models exhibit, consider the following example with DeepSeek V3 0325 versus their reasoning model, DeepSeek R1, on the query <code>Write me a short poem about a goldfish</code>. DeepSeek V3 is very to the point:</p>
+  <blockquote>
+  <p><strong>Response</strong>: Goldfish Dreams</p>
+  <p>In a bowl of glass so clear and round, A tiny goldfish swims without a sound. With scales that gleam like sunlight’s kiss, He drifts along in watery bliss.</p>
+  <p>A flick of fin, a flash so bright, Chasing bubbles in the light. Does he dream of oceans wide? Or is his little world enough—his pride?</p>
+  </blockquote>
+  <p>Meanwhile, DeepSeek R1’s experience is different. It first generates numerous thinking tokens to craft a response before responding to the user. The answer appears as:</p>
+  <blockquote>
+  <p><strong>Response</strong>: <code>&lt;thinking&gt;</code> Okay, the user wants a short poem about a goldfish. Let me start by brainstorming some goldfish-related imagery. Goldfish are often in bowls, right? So maybe start with the setting. Words like “gilded bowl” or “crystal globe” could work.</p>
+  <p>Next, think about the movement of the goldfish. They swim smoothly, so words like “dart”, “glide”, or “swirl” come to mind. Maybe describe their fins as “silken” to emphasize delicacy.</p>
+  <p>Then, consider the environment around the goldfish. Sunlight through water creates shimmering effects. Words like “sunbeams dance” or “ripples spin” might capture that. Including elements like castles or pebbles adds a playful touch.</p>
+  <p>Themes? Maybe the contrast between the goldfish’s small world and its perception of freedom. The bowl as a universe, tiny but complete. Ending with a sense of mystery or silent observation could give depth. Need to keep it concise, maybe four stanzas with a rhyme scheme. Let me check the rhythm and flow. Avoid clichés but keep it accessible. Alright, let’s piece it together. <code>&lt;/thinking&gt;</code></p>
+  <p>Gilded Dreams in Liquid Glass</p>
+  <p>A gilded bowl, a crystal globe, Where tiny tides in silence flow— A flash of orange, a whispered robe, You dart through sunlit indigo.</p>
+  <p>Your world is small, yet boundless too— Each pebble, castle, weed unfurled. The surface bends the sky to blue, And ripples spin your liquid world.</p>
+  <p>You glide through myths we’ll never know, A silent monarch, veiled in mist. Do dreams drift where the bubbles go? Or memories in amethyst?</p>
+  <p>We watch you trace your endless sphere— A universe within a tear.</p>
+  </blockquote>
+  <p>The tokens in the <code>&lt;thinking&gt;</code> tags are the model’s reasoning. For more complex problems the reasoning stage can take thousands of tokens before producing an answer. So, long-context language models were a prerequisite to advanced reasoning behavior, but that is not the focus of this chapter.</p>
+  <p>The core intuition for <em>how this training works</em> is that for a given model, we repeat the following cycle:</p>
+  <ol type="1">
+  <li>Sample multiple answers to multiple questions,</li>
+  <li>Take gradient steps towards the answers that are correct, and</li>
+  <li>Repeat, revisiting the same data.</li>
+  </ol>
+  <p>Remarkably, this extremely simple approach (when done with a careful distribution of data and stable training infrastructure) helps the models learn by revisiting the same questions again and again. Even more remarkable is that the improvements on these training questions generalize to questions and (some) domains the models have never seen!</p>
+  <p>This simple approach allows the models to lightly search over behavior space and the RL algorithm increases the likelihood of behaviors that are correlated with correct answers.</p>
+  <h2 id="the-origins-of-new-reasoning-models">The Origins of New Reasoning Models</h2>
+  <p>Here we detail the high-level trends that led to the explosion of reasoning models in 2025.</p>
+  <h3 id="why-does-rl-work-now">Why Does RL Work Now?</h3>
+  <p>Despite many, many takes that “RL doesn’t work yet” <span class="citation" data-cites="irpan2018deep"><a href="#ref-irpan2018deep" role="doc-biblioref">[4]</a></span> and papers detailing deep reproducibility issues with RL <span class="citation" data-cites="henderson2018deep"><a href="#ref-henderson2018deep" role="doc-biblioref">[5]</a></span>, the field overcame them to find high-impact applications. Some are covered in this book, such as ChatGPT’s RLHF and DeepSeek R1’s RLVR, but many others exist, including improving chip design <span class="citation" data-cites="mirhoseini2020chip"><a href="#ref-mirhoseini2020chip" role="doc-biblioref">[6]</a></span>, mastering video gameplay <span class="citation" data-cites="schrittwieser2020mastering"><a href="#ref-schrittwieser2020mastering" role="doc-biblioref">[7]</a></span>, self-driving <span class="citation" data-cites="cusumano2025robust"><a href="#ref-cusumano2025robust" role="doc-biblioref">[8]</a></span>, and more. The takeoff of RL-focused training on language models indicates progress on many fundamental issues for the research area, including:</p>
+  <ul>
+  <li><p><strong>Stability of RL can be solved</strong>: For its entire existence, the limiting factor on RL’s adoption has been stability. This manifests in two ways. First, the learning itself can be fickle and not always work. Second, the training itself is known to be more brittle than standard language model training and more prone to loss spikes, crashes, etc. Countless new model releases are using this style of RL training with verifiable rewards on top of a pretrained base model and substantial academic uptake has occurred. The technical barriers to entry on RL are at an all-time low.</p></li>
+  <li><p><strong>Open-source versions already “exist”</strong>: Many tools already exist for training language models with RLVR and related techniques. Examples include TRL <span class="citation" data-cites="vonwerra2022trl"><a href="#ref-vonwerra2022trl" role="doc-biblioref">[9]</a></span>, Open Instruct <span class="citation" data-cites="lambert2024t"><a href="#ref-lambert2024t" role="doc-biblioref">[1]</a></span>, veRL <span class="citation" data-cites="sheng2024hybridflow"><a href="#ref-sheng2024hybridflow" role="doc-biblioref">[10]</a></span>, and OpenRLHF <span class="citation" data-cites="hu2024openrlhf"><a href="#ref-hu2024openrlhf" role="doc-biblioref">[11]</a></span>, where many of these are building on optimizations from earlier in the arc of RLHF and post-training. The accessibility of tooling is enabling a large and accelerating body of research.</p></li>
+  </ul>
+  <p>Multiple resources point to RL training for reasoning only being viable with leading models coming out from about 2024 onwards, indicating that a certain level of underlying capability was needed in the models before reasoning training was possible.</p>
+  <h3 id="rl-training-vs.-inference-time-scaling">RL Training vs. Inference-Time Scaling</h3>
+  <p>Training with reinforcement learning to elicit reasoning behaviors and performance on verifiable domains is closely linked to the ideas of inference-time scaling. Inference-time scaling, also called test-time scaling, is the general class of methods that use more computational power at inference in order to perform better at downstream tasks. Methods for inference-time scaling were studied before the release of DeepSeek R1 and OpenAI’s o1, which both massively popularized investment in RL training specifically. Examples include value-guided sampling <span class="citation" data-cites="liu2023don"><a href="#ref-liu2023don" role="doc-biblioref">[12]</a></span> or repeated random sampling with answer extraction <span class="citation" data-cites="brown2024large"><a href="#ref-brown2024large" role="doc-biblioref">[13]</a></span>. Beyond this, inference-time scaling can be used to improve more methods of AI training beyond chain-of-thought reasoning to solve problems, such as with reward models that consider the options deeply <span class="citation" data-cites="ankner2024critique"><a href="#ref-ankner2024critique" role="doc-biblioref">[14]</a></span> <span class="citation" data-cites="liu2025inference"><a href="#ref-liu2025inference" role="doc-biblioref">[15]</a></span>.</p>
+  <p>RL training is a short path to inference-time scaling laws being used, but in the long-term we will have more methods for eliciting the inference-time tradeoffs we need for best performance. Training models heavily with RL often enables them to generate more tokens per response in a way that is strongly correlated with improved downstream performance (although this sequence length increase is the default, research also exists explicitly on improving performance <em>without</em> relying on this inference-time scaling). This is a substantial shift from the length-bias seen in early RLHF systems <span class="citation" data-cites="singhal2023long"><a href="#ref-singhal2023long" role="doc-biblioref">[16]</a></span>, where the human preference training had a side effect of increasing the response average length for marginal gains on preference rankings.</p>
+  <p>Other than the core RL trained models there are many methods being explored to continue to push the limits of reasoning and inference-time compute. These are largely out of the scope of this book due to their rapidly evolving nature, but they include distilling reasoning behavior from a larger RL trained model to a smaller model via instruction tuning <span class="citation" data-cites="muennighoff2025s1"><a href="#ref-muennighoff2025s1" role="doc-biblioref">[17]</a></span>, composing more inference calls <span class="citation" data-cites="chen2024more"><a href="#ref-chen2024more" role="doc-biblioref">[18]</a></span>, and more. What is important here is the correlation between downstream performance and an increase in the number of tokens generated – otherwise it is just wasted energy.</p>
+  <h3 id="the-future-beyond-reasoning-of-rlvr">The Future (Beyond Reasoning) of RLVR</h3>
+  <p>In many domains, these new flavors of RLVR are much more aligned with the goals of developers by being focused on performance rather than behavior. Standard fine-tuning APIs generally use a parameter-efficient fine-tuning method such as LoRA (Low-Rank Adaptation, a parameter-efficient method that trains only small added matrices rather than all model weights, also referred to as parameter-efficient fine-tuning, PEFT) with supervised fine-tuning on instructions. Developers pass in prompts and completions and the model is tuned to match that by updating model parameters to match the completions, which increases the prevalence of features from your data in the model’s generations.</p>
+  <p>RLVR is focused on matching answers. Given queries and correct answers, RLVR helps the model learn to produce the correct answers. While standard instruction tuning is done with 1 or 2 epochs of loss updates over the data, RLVR gets its name by doing hundreds or thousands of epochs over the same few data points to give the model time to learn new behaviors. This can be viewed as reinforcing positive behaviors that would work sparingly in the base model version into robust behaviors after RLVR.</p>
+  <p><strong>The scope of RL training for language models continues to grow</strong>: The biggest takeaway from o1 and R1 on a fundamental scientific level was that we have even more ways to train language models to potentially valuable behaviors. The more open doors that are available to researchers and engineers, the more optimism we should have about AI’s general trajectory.</p>
+  <h2 id="understanding-reasoning-training-methods">Understanding Reasoning Training Methods</h2>
+  <p>The investment in reasoning has instigated a major evolution in the art of how models are trained to follow human instructions. These recipes still use the common pieces discussed in earlier chapters (as discussed in Chapter 3 with the overview of DeepSeek R1’s recipe), including instruction fine-tuning, reinforcement learning from human feedback, and reinforcement learning with verifiable rewards (RLVR). The core change is using far more RLVR and applying the other training techniques in different orders – traditionally for a reasoning model the core training step is either a large-scale RL run or a large-scale instruction tuning run on <em>outputs</em> of another model that had undergone a substantial portion of RLVR training (referred to as distillation).</p>
+  <h3 id="reasoning-research-before-openai-o1-or-deepseek-r1">Reasoning Research Before OpenAI o1 or DeepSeek R1</h3>
+  <p>Before the takeoff of reasoning models, a substantial effort was made to understand how to train language models to be better at verifiable domains. The main difference between these works below is that their methodologies did not scale to the same level as those used in DeepSeek R1 and subsequent models, or they resulted in models that made sacrifices in overall performance in exchange for higher mathematics or coding abilities. The underlying ideas and motivations are included to paint a broader picture for how reasoning models emerged within the landscape.</p>
+  <p>Some of the earliest efforts to train language models on verifiable domains include the self-taught reasoner (STaR) line of work <span class="citation" data-cites="zelikman2022star"><a href="#ref-zelikman2022star" role="doc-biblioref">[19]</a></span> <span class="citation" data-cites="Zelikman2024QuietSTaRLM"><a href="#ref-Zelikman2024QuietSTaRLM" role="doc-biblioref">[20]</a></span> and TRICE <span class="citation" data-cites="hoffman2023training"><a href="#ref-hoffman2023training" role="doc-biblioref">[21]</a></span>, which both used ground-truth reward signals to encourage chain-of-thought reasoning in models throughout 2022 and 2023. STaR effectively approximates the policy gradient algorithm, but in practice filters samples differently and uses a cross-entropy measure instead of a log-probability, and Quiet-STaR expands on this with very related ideas of recent reasoning models by having the model generate tokens before trying to answer the verifiable question (which helps with training performance). TRICE <span class="citation" data-cites="hoffman2023training"><a href="#ref-hoffman2023training" role="doc-biblioref">[21]</a></span> also improves reasoning by generating traces and then optimizing with a custom Markov chain Monte Carlo inspired expectation maximization algorithm. VinePPO <span class="citation" data-cites="VinePPO"><a href="#ref-VinePPO" role="doc-biblioref">[22]</a></span> followed these and used a setup that shifted closer to modern reasoning models. VinePPO uses a PPO-based algorithm with binary rewards for math question correctness, training on GSM8K and MATH. Other work before OpenAI’s o1 and DeepSeek R1 used code execution as a feedback signal for training <span class="citation" data-cites="gehring2024rlefgroundingcodellms"><a href="#ref-gehring2024rlefgroundingcodellms" role="doc-biblioref">[23]</a></span>, <span class="citation" data-cites="xu2024dpo"><a href="#ref-xu2024dpo" role="doc-biblioref">[24]</a></span> or verification for theorem proving (called Reinforcement Learning from Verifier Feedback, RLVF, here) <span class="citation" data-cites="amit2024models"><a href="#ref-amit2024models" role="doc-biblioref">[25]</a></span>. Tülu 3 expanded on these methods by using a simple PPO trainer to reward completions with correct answers – most importantly while maintaining the model’s overall performance on a broad suite of evaluations. The binary rewards of Tülu 3 and modern reasoning training techniques can be contrasted with the iterative approach of STaR or the log-likelihood rewards of Quiet-STaR.</p>
+  <h3 id="early-reasoning-models">Early Reasoning Models</h3>
+  <p>A summary of the foundational reasoning research reports, some of which are accompanied by open data and model weights, following DeepSeek R1 is shown in tbl. <a href="#tbl:reasoning_list">1</a>.</p>
+  <div class="table-wrap">
+  <table id="tbl:reasoning_list">
+  <caption>Table 1: A summary of the notable reasoning model technical reports in 2025, the first year of substantial inference-time scaling with RLHF.</caption>
+  <colgroup>
+  <col style="width: 9%" />
+  <col style="width: 20%" />
+  <col style="width: 51%" />
+  <col style="width: 10%" />
+  <col style="width: 8%" />
+  </colgroup>
+  <thead>
+  <tr>
+  <th>Date</th>
+  <th>Name</th>
+  <th>TLDR</th>
+  <th>Open weights</th>
+  <th>Open data</th>
+  </tr>
+  </thead>
+  <tbody>
+  <tr>
+  <td>2025-01-22</td>
+  <td>DeepSeek R1 <span class="citation" data-cites="guo2025deepseek"><a href="#ref-guo2025deepseek" role="doc-biblioref">[3]</a></span></td>
+  <td>RL-based upgrade to DeepSeek, big gains on math &amp; code reasoning</td>
+  <td>Yes</td>
+  <td>No</td>
+  </tr>
+  <tr>
+  <td>2025-01-22</td>
+  <td>Kimi 1.5 <span class="citation" data-cites="team2025kimi"><a href="#ref-team2025kimi" role="doc-biblioref">[26]</a></span></td>
+  <td>Scales PPO/GRPO on Chinese/English data; strong AIME maths</td>
+  <td>No</td>
+  <td>No</td>
+  </tr>
+  <tr>
+  <td>2025-03-31</td>
+  <td>Open-Reasoner-Zero <span class="citation" data-cites="hu2025openreasonerzero"><a href="#ref-hu2025openreasonerzero" role="doc-biblioref">[27]</a></span></td>
+  <td>Fully open replication of base model RL</td>
+  <td>Yes</td>
+  <td>Yes</td>
+  </tr>
+  <tr>
+  <td>2025-04-10</td>
+  <td>Seed-Thinking 1.5 <span class="citation" data-cites="seed2025seed"><a href="#ref-seed2025seed" role="doc-biblioref">[28]</a></span></td>
+  <td>ByteDance RL pipeline with dynamic CoT gating</td>
+  <td>Yes</td>
+  <td>No</td>
+  </tr>
+  <tr>
+  <td>2025-04-30</td>
+  <td>Phi-4 Reasoning <span class="citation" data-cites="abdin2025phi4"><a href="#ref-abdin2025phi4" role="doc-biblioref">[29]</a></span></td>
+  <td>14B model; careful SFT→RL; excels at STEM reasoning</td>
+  <td>Yes</td>
+  <td>No</td>
+  </tr>
+  <tr>
+  <td>2025-05-02</td>
+  <td>Llama-Nemotron <span class="citation" data-cites="bercovich2025llamanemotron"><a href="#ref-bercovich2025llamanemotron" role="doc-biblioref">[30]</a></span></td>
+  <td>Multi-size “reasoning-toggle” models</td>
+  <td>Yes</td>
+  <td>Yes</td>
+  </tr>
+  <tr>
+  <td>2025-05-12</td>
+  <td>INTELLECT-2 <span class="citation" data-cites="primeintellectteam2025intellect2reasoningmodeltrained"><a href="#ref-primeintellectteam2025intellect2reasoningmodeltrained" role="doc-biblioref">[31]</a></span></td>
+  <td>First, publicly documented globally-decentralized RL training run</td>
+  <td>Yes</td>
+  <td>Yes</td>
+  </tr>
+  <tr>
+  <td>2025-05-12</td>
+  <td>Xiaomi MiMo <span class="citation" data-cites="xia2025mimo"><a href="#ref-xia2025mimo" role="doc-biblioref">[32]</a></span></td>
+  <td>End-to-end reasoning pipeline from pre- to post-training</td>
+  <td>Yes</td>
+  <td>No</td>
+  </tr>
+  <tr>
+  <td>2025-05-14</td>
+  <td>Qwen 3 <span class="citation" data-cites="yang2025qwen3"><a href="#ref-yang2025qwen3" role="doc-biblioref">[33]</a></span></td>
+  <td>Similar to R1 recipe applied to new models</td>
+  <td>Yes</td>
+  <td>No</td>
+  </tr>
+  <tr>
+  <td>2025-05-21</td>
+  <td>Hunyuan-TurboS <span class="citation" data-cites="liu2025hunyuan"><a href="#ref-liu2025hunyuan" role="doc-biblioref">[34]</a></span></td>
+  <td>Mamba-Transformer MoE, adaptive long/short CoT</td>
+  <td>No</td>
+  <td>No</td>
+  </tr>
+  <tr>
+  <td>2025-05-28</td>
+  <td>Skywork OR-1 <span class="citation" data-cites="he2025skyworkor1"><a href="#ref-he2025skyworkor1" role="doc-biblioref">[35]</a></span></td>
+  <td>RL recipe avoiding entropy collapse; beats DeepSeek on AIME</td>
+  <td>Yes</td>
+  <td>Yes</td>
+  </tr>
+  <tr>
+  <td>2025-06-04</td>
+  <td>Xiaomi MiMo VL <span class="citation" data-cites="coreteam2025mimovltechnicalreport"><a href="#ref-coreteam2025mimovltechnicalreport" role="doc-biblioref">[36]</a></span></td>
+  <td>Adapting reasoning pipeline end-to-end to include multi-modal tasks</td>
+  <td>Yes</td>
+  <td>No</td>
+  </tr>
+  <tr>
+  <td>2025-06-04</td>
+  <td>OpenThoughts <span class="citation" data-cites="guha2025openthoughts"><a href="#ref-guha2025openthoughts" role="doc-biblioref">[37]</a></span></td>
+  <td>Public 1.2M-example instruction dataset distilled from QwQ-32B</td>
+  <td>Yes</td>
+  <td>Yes</td>
+  </tr>
+  <tr>
+  <td>2025-06-10</td>
+  <td>Magistral <span class="citation" data-cites="mistral2025magistral"><a href="#ref-mistral2025magistral" role="doc-biblioref">[38]</a></span></td>
+  <td>Pure RL on Mistral 3; multilingual CoT; small model open-sourced</td>
+  <td>Yes</td>
+  <td>No</td>
+  </tr>
+  <tr>
+  <td>2025-06-16</td>
+  <td>MiniMax-M1 <span class="citation" data-cites="minimax2025minimax_m1"><a href="#ref-minimax2025minimax_m1" role="doc-biblioref">[39]</a></span></td>
+  <td>Open-weight 456B MoE hybrid/Lightning Attention reasoning model; 1M context; RL w/CISPO; releases 40K/80K thinking-budget checkpoints</td>
+  <td>Yes</td>
+  <td>No</td>
+  </tr>
+  <tr>
+  <td>2025-07-10</td>
+  <td>Kimi K2 <span class="citation" data-cites="kimiteam2025kimik2"><a href="#ref-kimiteam2025kimik2" role="doc-biblioref">[40]</a></span></td>
+  <td>1T MoE (32B active) with MuonClip (QK-clip) for stability; 15.5T token pretrain without loss spikes; multi-stage post-train with agentic data synthesis + joint RL; releases base + post-trained checkpoints.</td>
+  <td>Yes</td>
+  <td>No</td>
+  </tr>
+  <tr>
+  <td>2025-07-28</td>
+  <td>GLM-4.5 <span class="citation" data-cites="zeng2025glm45"><a href="#ref-zeng2025glm45" role="doc-biblioref">[41]</a></span></td>
+  <td>Open-weight 355B-A32B MoE “ARC” model with thinking/non-thinking modes; 23T-token multi-stage training + post-train w/ expert iteration and RL; releases GLM-4.5 + GLM-4.5-Air (MIT).</td>
+  <td>Yes</td>
+  <td>No</td>
+  </tr>
+  <tr>
+  <td>2025-08-20</td>
+  <td>Nemotron Nano 2 <span class="citation" data-cites="nvidia2025nemotronnano2"><a href="#ref-nvidia2025nemotronnano2" role="doc-biblioref">[42]</a></span></td>
+  <td>Hybrid Mamba-Transformer for long “thinking traces”; FP8 pretraining at 20T tokens then compression/distillation; explicitly releases multiple checkpoints plus “majority” of pre/post-training datasets.</td>
+  <td>Yes</td>
+  <td>Yes (most)</td>
+  </tr>
+  <tr>
+  <td>2025-09-09</td>
+  <td>K2-Think <span class="citation" data-cites="llm3602025k2think"><a href="#ref-llm3602025k2think" role="doc-biblioref">[43]</a></span></td>
+  <td>Parameter-efficient math reasoning system: a 32B open-weights model with test-time scaling recipe; positioned as fully open incl. training data/code (per release materials).</td>
+  <td>Yes</td>
+  <td>Yes</td>
+  </tr>
+  <tr>
+  <td>2025-09-23</td>
+  <td>LongCat-Flash-Thinking <span class="citation" data-cites="mlcteam2025longcat"><a href="#ref-mlcteam2025longcat" role="doc-biblioref">[44]</a></span></td>
+  <td>560B MoE reasoning model; report is explicit about a staged recipe from long-CoT cold start to large-scale RL; open-source release.</td>
+  <td>Yes</td>
+  <td>No</td>
+  </tr>
+  <tr>
+  <td>2025-10-21</td>
+  <td>Ring-1T <span class="citation" data-cites="ringteam2025everystepevolves"><a href="#ref-ringteam2025everystepevolves" role="doc-biblioref">[45]</a></span></td>
+  <td>Trillion-scale “thinking model” with RL scaling focus; report frames bottlenecks/solutions for scaling RL at 1T and releases an open model.</td>
+  <td>Yes</td>
+  <td>No</td>
+  </tr>
+  <tr>
+  <td>2025-11-20</td>
+  <td>Olmo 3 Think <span class="citation" data-cites="teamolmo2025olmo3"><a href="#ref-teamolmo2025olmo3" role="doc-biblioref">[46]</a></span></td>
+  <td>Fully open “model flow” release: reports the entire lifecycle (stages, checkpoints, and data points) and positions Olmo 3 Think 32B as a flagship open thinking model.</td>
+  <td>Yes</td>
+  <td>Yes</td>
+  </tr>
+  <tr>
+  <td>2025-12-02</td>
+  <td>DeepSeek V3.2 <span class="citation" data-cites="deepseekai2025v32"><a href="#ref-deepseekai2025v32" role="doc-biblioref">[47]</a></span></td>
+  <td>Open-weight MoE frontier push with a report that foregrounds attention efficiency changes, RL framework upgrades, and data synthesis for agentic/reasoning performance.</td>
+  <td>Yes</td>
+  <td>No</td>
+  </tr>
+  <tr>
+  <td>2025-12-05</td>
+  <td>K2-V2 <span class="citation" data-cites="liu2025k2"><a href="#ref-liu2025k2" role="doc-biblioref">[48]</a></span></td>
+  <td>70B dense “360-open” model trained from scratch; with 3-effort SFT-only post-training for controllable thinking.</td>
+  <td>Yes</td>
+  <td>Yes</td>
+  </tr>
+  <tr>
+  <td>2025-12-15</td>
+  <td>Nemotron 3 Nano <span class="citation" data-cites="nvidia2025nemotron3nano"><a href="#ref-nvidia2025nemotron3nano" role="doc-biblioref">[49]</a></span></td>
+  <td>30B-A3B MoE hybrid Mamba-Transformer; pretrain on 25T tokens and includes SFT + large-scale RL; explicitly states it ships weights + recipe/code + most training data.</td>
+  <td>Yes</td>
+  <td>Yes (most)</td>
+  </tr>
+  <tr>
+  <td>2025-12-16</td>
+  <td>MiMo-V2-Flash <span class="citation" data-cites="mimo2025flash"><a href="#ref-mimo2025flash" role="doc-biblioref">[50]</a></span></td>
+  <td>309B MoE (15B active) optimized for speed: hybrid SWA/GA attention (5:1, 128-token window) + lightweight MTP; FP8 pretrain on 27T tokens; post-train with MOPD + large-scale agentic RL for reasoning/coding.</td>
+  <td>Yes</td>
+  <td>No</td>
+  </tr>
+  </tbody>
+  </table>
+  </div>
+  <h3 id="common-practices-in-training-reasoning-models">Common Practices in Training Reasoning Models</h3>
+  <p>In this section we detail common methods used to sequence training stages and modify data to maximize performance when training a reasoning model.</p>
+  <p>Note that these papers could have used a listed technique and not mentioned it, whereas their peers do, so these examples are a subset of known implementations and should be used as a reference, but not a final proclamation on what an optimal recipe is.</p>
+  <ul>
+  <li><strong>Offline difficulty filtering</strong>: A core intuition of RLVR is that models can only learn from examples where there is a gradient. If the starting model for RLVR can solve a problem either 100% of the time or 0% of the time, there will be no gradient between different completions to the prompt (i.e., all strategies appear the same to the policy gradient algorithm). Many models have used difficulty filtering before starting large-scale RL to restrict the training problems to those that the starting point model solves only 20-80% of the time. This data is collected by sampling N, e.g. 16, completions to each prompt in the training set and verifying what percentage are correct. Forms of this were used by Seed-Thinking 1.5, Open Reasoner Zero, Phi 4, INTELLECT-2, MiMo RL, Skywork OR-1, and others.</li>
+  <li><strong>Per-batch online filtering</strong> (or difficulty curriculums throughout training): To complement the offline filtering to find the right problems to train on, another major question is: what order should the problems be presented to the model during learning? In order to address this, many models use online filtering of questions in the batch, prebuilt curriculums/data schedulers, saving harder problems for later in training, or other ideas to improve long-term stability. Related ideas are used by Kimi 1.5, Magistral, Llama-Nemotron, INTELLECT-2, MiMo-RL, Hunyuan-TurboS, and others.</li>
+  <li><strong>Remove KL penalty</strong>: As the length of RL runs (in any metric, total GPU hours, FLOPS, or RL steps) increased for reasoning models relative to RLHF training, and the reward function became less prone to over-optimization, many models removed the KL penalty constraining the RL-learned policy to be similar to the base model used at the start of training. This allows the model to further explore during its training. This was used by RAGEN <span class="citation" data-cites="wang2025ragenunderstandingselfevolutionllm"><a href="#ref-wang2025ragenunderstandingselfevolutionllm" role="doc-biblioref">[51]</a></span>, Magistral, OpenReasonerZero, Skywork OR-1, and others.</li>
+  <li><strong>Relaxed policy-gradient clipping</strong>: New variations of the algorithm GRPO, such as DAPO <span class="citation" data-cites="yu2025dapo"><a href="#ref-yu2025dapo" role="doc-biblioref">[52]</a></span>, proposed modifications to the two-sided clipping objective used in GRPO (or PPO) in order to enable better exploration. Clipping has also been shown to cause potentially spurious learning signals when rewards are imperfect <span class="citation" data-cites="shao2025spurious"><a href="#ref-shao2025spurious" role="doc-biblioref">[53]</a></span>. This two-sided clipping with different ranges per gradient direction is used by RAGEN, Magistral, INTELLECT-2, and others.</li>
+  <li><strong>Off-policy data (or fully asynchronous updates)</strong>: As the length of completions needed to solve tasks with RL increases dramatically with harder problems (particularly in the <em>variance</em> of the response length, where there are often outliers with extremely long lengths), compute in RL runs can sit idle. To solve this, training is moving to asynchronous updates or changing how problems are arranged into batches to improve overall throughput. Partial-to-full asynchronous (off-policy) data is used by Seed-Thinking 1.5, INTELLECT-2, and others.</li>
+  <li><strong>Additional format rewards</strong>: In order to make the reasoning process predictable, many models add minor rewards to make sure the model follows the correct format of e.g. <code>&lt;think&gt;...&lt;/think&gt;</code> before an answer. This is used by DeepSeek R1, OpenReasonerZero, Magistral, Skywork OR-1, and others.</li>
+  <li><strong>Language consistency rewards</strong>: Similar to format rewards, some multilingual reasoning models use language consistency rewards to prioritize models that do not change languages while reasoning (for a better and more predictable user experience). These include DeepSeek R1, Magistral, and others.</li>
+  <li><strong>Length penalties</strong>: Many models use different forms of length penalties during RL training to either stabilize the learning process over time or to mitigate overthinking on hard problems. Some examples include Kimi 1.5 progressively extending the target length to combat overthinking (while training accuracy is high across difficulty curriculum) or INTELLECT-2 running a small length penalty throughout. Progressively extending the training sequence length mitigates overthinking by forcing the model to first reason effectively in a domain with a more limited thinking budget, and then transitioning to longer training where the model can use those behaviors efficiently on more complex problems. Others use overlong filtering and other related implementations to improve throughput.</li>
+  <li><strong>Loss normalization</strong>: There has been some discussion (see the chapter on policy gradients or <span class="citation" data-cites="liu2025understanding"><a href="#ref-liu2025understanding" role="doc-biblioref">[54]</a></span>) around potential length or difficulty biases introduced by the per-group normalization terms of the original GRPO algorithm. As such, some models, such as Magistral or MiMo, chose to normalize either losses or advantages at the batch level instead of the group level.</li>
+  <li><strong>Parallel test-time compute scaling</strong>: Combining answers from multiple parallel, independently-sampled rollouts can lead to substantial improvements over using the answer from a single rollout. The most naive form of parallel test-time compute scaling, as done in DeepSeek-R1, Phi-4, and others, involves using the answer returned by a majority of rollouts as the final answer. A more advanced technique is to use a scoring model trained to select the best answer out of the answers from the parallel rollouts. As of 2026, this technique had not become common in open, documented reasoning model recipes, but it was mentioned in the Claude 4 announcement <span class="citation" data-cites="anthropic2025claude4"><a href="#ref-anthropic2025claude4" role="doc-biblioref">[55]</a></span> and used in DeepSeek-GRM <span class="citation" data-cites="liu2025inference"><a href="#ref-liu2025inference" role="doc-biblioref">[15]</a></span>.</li>
+  </ul>
+  <p>Complementing the common techniques, there are also many common findings on how reasoning training can create useful models without sacrificing ancillary capabilities:</p>
+  <ul>
+  <li><strong>Text-only reasoning boosts multimodal performance</strong>: Magistral, MiMo-VL, and others find that training a multimodal model and then performing text-only reasoning training after this multimodal training can <em>improve</em> multimodal performance in the final model.</li>
+  <li><strong>Toggleable reasoning with system prompt</strong> (or length control): Llama-Nemotron, Nemotron Nano, Qwen 3, SmolLM 3, and others use specific system prompts (possibly in combination with length-controlled RL training <span class="citation" data-cites="aggarwal2025l1"><a href="#ref-aggarwal2025l1" role="doc-biblioref">[56]</a></span>) to enable a toggleable on/off thinking length for the user. Other open models, such as OpenAI’s GPT-OSS and LLM360’s K2-V2 <span class="citation" data-cites="liu2025k2"><a href="#ref-liu2025k2" role="doc-biblioref">[48]</a></span> adopt a low-medium-high reasoning effort set in the system prompt, but training methods for this type of behavior are not as well documented.</li>
+  </ul>
+  <h2 id="looking-ahead">Looking Ahead</h2>
+  <p>The reasoning model landscape is evolving faster than any area of AI research in recent memory, and some of the common practices listed here will inevitably be superseded by new techniques.</p>
+  <p>Several efforts are underway to systematically understand what makes reasoning training work. Olmo 3 Think <span class="citation" data-cites="teamolmo2025olmo3"><a href="#ref-teamolmo2025olmo3" role="doc-biblioref">[46]</a></span> represents the most comprehensive open documentation of a reasoning model’s full training lifecycle, providing checkpoints and data at each stage for the research community to study, and concluding with a nearly 4-week-long training run on 220 GPUs. Similarly, work on understanding the scaling properties of RL for reasoning <span class="citation" data-cites="khatri2025art"><a href="#ref-khatri2025art" role="doc-biblioref">[57]</a></span> is beginning to formalize relationships between compute, data, and performance that were previously only intuited by practitioners.</p>
+  <p>What remains clear is that reinforcement learning has graduated from the “cherry on top” in the cake metaphor to a load-bearing component of frontier model training. The minor techniques in this chapter around the idea of RLVR – difficulty filtering, format rewards, and the rest – are not the final answers, but they represent the field’s current best understanding of how to elicit reasoning from language models. The next generation of methods will likely look different, but they will build on the foundations established here.</p>
+  <h1 class="unnumbered" id="bibliography">Bibliography</h1>
+  <div id="refs" class="references csl-bib-body" data-entry-spacing="0" role="list">
+  <div id="ref-lambert2024t" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[1] </div><div class="csl-right-inline"><span class="nocase">N. Lambert <em>et al.</em></span>, <span>“Tulu 3: Pushing frontiers in open language model post-training,”</span> <em>arXiv preprint arXiv:2411.15124</em>, 2024.</div>
+  </div>
+  <div id="ref-openai2024o1" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[2] </div><div class="csl-right-inline">OpenAI, <span>“Introducing OpenAI o1-preview.”</span> Sept. 2024. Available: <a href="https://openai.com/index/introducing-openai-o1-preview/">https://openai.com/index/introducing-openai-o1-preview/</a></div>
+  </div>
+  <div id="ref-guo2025deepseek" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[3] </div><div class="csl-right-inline"><span class="nocase">D. Guo <em>et al.</em></span>, <span>“Deepseek-r1: Incentivizing reasoning capability in llms via reinforcement learning,”</span> <em>arXiv preprint arXiv:2501.12948</em>, 2025.</div>
+  </div>
+  <div id="ref-irpan2018deep" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[4] </div><div class="csl-right-inline">A. Irpan, <span>“Deep reinforcement learning doesn’t work yet.”</span> 2018. Available: <a href="https://www.alexirpan.com/2018/02/14/rl-hard.html">https://www.alexirpan.com/2018/02/14/rl-hard.html</a></div>
+  </div>
+  <div id="ref-henderson2018deep" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[5] </div><div class="csl-right-inline">P. Henderson, R. Islam, P. Bachman, J. Pineau, D. Precup, and D. Meger, <span>“Deep reinforcement learning that matters,”</span> in <em>Proceedings of the AAAI conference on artificial intelligence</em>, 2018. Available: <a href="https://ojs.aaai.org/index.php/AAAI/article/view/11694">https://ojs.aaai.org/index.php/AAAI/article/view/11694</a></div>
+  </div>
+  <div id="ref-mirhoseini2020chip" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[6] </div><div class="csl-right-inline"><span class="nocase">A. Mirhoseini <em>et al.</em></span>, <span>“Chip placement with deep reinforcement learning,”</span> in <em>Design, automation and test in europe (DATE)</em>, 2023.</div>
+  </div>
+  <div id="ref-schrittwieser2020mastering" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[7] </div><div class="csl-right-inline"><span class="nocase">J. Schrittwieser <em>et al.</em></span>, <span>“Mastering atari, go, chess and shogi by planning with a learned model,”</span> <em>Nature</em>, vol. 588, no. 7839, pp. 604–609, 2020.</div>
+  </div>
+  <div id="ref-cusumano2025robust" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[8] </div><div class="csl-right-inline"><span class="nocase">M. Cusumano-Towner <em>et al.</em></span>, <span>“Robust autonomy emerges from self-play,”</span> in <em>International conference on machine learning (ICML)</em>, 2025.</div>
+  </div>
+  <div id="ref-vonwerra2022trl" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[9] </div><div class="csl-right-inline">L. von Werra <em>et al.</em>, <span>“TRL: Transformer reinforcement learning,”</span> <em>GitHub repository</em>. <a href="https://github.com/huggingface/trl" class="uri">https://github.com/huggingface/trl</a>; GitHub, 2020.</div>
+  </div>
+  <div id="ref-sheng2024hybridflow" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[10] </div><div class="csl-right-inline">G. Sheng <em>et al.</em>, <span>“HybridFlow: A flexible and efficient RLHF framework,”</span> in <em>European conference on computer systems (EuroSys)</em>, 2025.</div>
+  </div>
+  <div id="ref-hu2024openrlhf" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[11] </div><div class="csl-right-inline">J. Hu <em>et al.</em>, <span>“OpenRLHF: An easy-to-use, scalable and high-performance RLHF framework,”</span> <em>arXiv preprint arXiv:2405.11143</em>, 2024.</div>
+  </div>
+  <div id="ref-liu2023don" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[12] </div><div class="csl-right-inline">J. Liu, A. Cohen, R. Pasunuru, Y. Choi, H. Hajishirzi, and A. Celikyilmaz, <span>“Don’t throw away your value model! Generating more preferable text with value-guided monte-carlo tree search decoding,”</span> <em>arXiv preprint arXiv:2309.15028</em>, 2023.</div>
+  </div>
+  <div id="ref-brown2024large" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[13] </div><div class="csl-right-inline">B. Brown <em>et al.</em>, <span>“Large language monkeys: Scaling inference compute with repeated sampling,”</span> <em>arXiv preprint arXiv:2407.21787</em>, 2024.</div>
+  </div>
+  <div id="ref-ankner2024critique" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[14] </div><div class="csl-right-inline">Z. Ankner, M. Paul, B. Cui, J. D. Chang, and P. Ammanabrolu, <span>“Critique-out-loud reward models,”</span> <em>arXiv preprint arXiv:2408.11791</em>, 2024.</div>
+  </div>
+  <div id="ref-liu2025inference" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[15] </div><div class="csl-right-inline">Z. Liu <em>et al.</em>, <span>“Inference-time scaling for generalist reward modeling,”</span> <em>arXiv preprint arXiv:2504.02495</em>, 2025.</div>
+  </div>
+  <div id="ref-singhal2023long" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[16] </div><div class="csl-right-inline">P. Singhal, T. Goyal, J. Xu, and G. Durrett, <span>“A long way to go: Investigating length correlations in rlhf,”</span> <em>arXiv preprint arXiv:2310.03716</em>, 2023.</div>
+  </div>
+  <div id="ref-muennighoff2025s1" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[17] </div><div class="csl-right-inline">N. Muennighoff <em>et al.</em>, <span>“s1: Simple test-time scaling,”</span> <em>arXiv preprint arXiv:2501.19393</em>, 2025.</div>
+  </div>
+  <div id="ref-chen2024more" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[18] </div><div class="csl-right-inline">L. Chen <em>et al.</em>, <span>“Are more llm calls all you need? Towards scaling laws of compound inference systems,”</span> <em>arXiv preprint arXiv:2403.02419</em>, 2024.</div>
+  </div>
+  <div id="ref-zelikman2022star" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[19] </div><div class="csl-right-inline">E. Zelikman, Y. Wu, J. Mu, and N. Goodman, <span>“<span>ST</span>aR: Bootstrapping reasoning with reasoning,”</span> in <em>Advances in neural information processing systems</em>, A. H. Oh, A. Agarwal, D. Belgrave, and K. Cho, Eds., 2022. Available: <a href="https://openreview.net/forum?id=_3ELRdg2sgI">https://openreview.net/forum?id=_3ELRdg2sgI</a></div>
+  </div>
+  <div id="ref-Zelikman2024QuietSTaRLM" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[20] </div><div class="csl-right-inline">E. Zelikman, G. Harik, Y. Shao, V. Jayasiri, N. Haber, and N. D. Goodman, <span>“Quiet-STaR: Language models can teach themselves to think before speaking,”</span> <em>COLM</em>, vol. abs/2403.09629, 2024.</div>
+  </div>
+  <div id="ref-hoffman2023training" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[21] </div><div class="csl-right-inline"><span class="nocase">M. D. Hoffman <em>et al.</em></span>, <span>“Training chain-of-thought via latent-variable inference,”</span> in <em>Thirty-seventh conference on neural information processing systems</em>, 2023. Available: <a href="https://openreview.net/forum?id=a147pIS2Co">https://openreview.net/forum?id=a147pIS2Co</a></div>
+  </div>
+  <div id="ref-VinePPO" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[22] </div><div class="csl-right-inline">A. Kazemnejad <em>et al.</em>, <span>“VinePPO: Unlocking RL potential for LLM reasoning through refined credit assignment.”</span> 2024. Available: <a href="https://arxiv.org/abs/2410.01679">https://arxiv.org/abs/2410.01679</a></div>
+  </div>
+  <div id="ref-gehring2024rlefgroundingcodellms" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[23] </div><div class="csl-right-inline">J. Gehring, K. Zheng, J. Copet, V. Mella, T. Cohen, and G. Synnaeve, <span>“RLEF: Grounding code LLMs in execution feedback with reinforcement learning,”</span> in <em>International conference on machine learning (ICML)</em>, 2025. Available: <a href="https://arxiv.org/abs/2410.02089">https://arxiv.org/abs/2410.02089</a></div>
+  </div>
+  <div id="ref-xu2024dpo" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[24] </div><div class="csl-right-inline">S. Xu <em>et al.</em>, <span>“Is dpo superior to ppo for llm alignment? A comprehensive study,”</span> in <em>International conference on machine learning (ICML)</em>, 2024.</div>
+  </div>
+  <div id="ref-amit2024models" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[25] </div><div class="csl-right-inline">N. Amit, S. Goldwasser, O. Paradise, and G. Rothblum, <span>“Models that prove their own correctness,”</span> <em>Electron. Colloquium Comput. Complex.</em>, 2024.</div>
+  </div>
+  <div id="ref-team2025kimi" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[26] </div><div class="csl-right-inline"><span class="nocase">K. Team <em>et al.</em></span>, <span>“Kimi k1. 5: Scaling reinforcement learning with llms,”</span> <em>arXiv preprint arXiv:2501.12599</em>, 2025.</div>
+  </div>
+  <div id="ref-hu2025openreasonerzero" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[27] </div><div class="csl-right-inline">J. Hu, Y. Zhang, Q. Han, D. Jiang, X. Zhang, and H. Shum, <span>“Open-reasoner-zero: An open source approach to scaling up reinforcement learning on the base model,”</span> <em>arXiv preprint arXiv:2503.24290</em>, 2025.</div>
+  </div>
+  <div id="ref-seed2025seed" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[28] </div><div class="csl-right-inline">B. Seed <em>et al.</em>, <span>“Seed1.5-thinking: Advancing superb reasoning models with reinforcement learning.”</span> 2025. Available: <a href="https://arxiv.org/abs/2504.13914">https://arxiv.org/abs/2504.13914</a></div>
+  </div>
+  <div id="ref-abdin2025phi4" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[29] </div><div class="csl-right-inline"><span class="nocase">M. Abdin, S. Agarwal, A. Awadallah, <em>et al.</em></span>, <span>“Phi-4-reasoning technical report,”</span> <em>arXiv preprint arXiv:2504.21318</em>, 2025.</div>
+  </div>
+  <div id="ref-bercovich2025llamanemotron" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[30] </div><div class="csl-right-inline"><span class="nocase">A. Bercovich, I. Levy, I. Golan, <em>et al.</em></span>, <span>“Llama‑nemotron: Efficient reasoning models,”</span> <em>arXiv preprint arXiv:2505.00949</em>, 2025.</div>
+  </div>
+  <div id="ref-primeintellectteam2025intellect2reasoningmodeltrained" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[31] </div><div class="csl-right-inline">P. I. Team <em>et al.</em>, <span>“INTELLECT-2: A reasoning model trained through globally decentralized reinforcement learning.”</span> 2025. Available: <a href="https://arxiv.org/abs/2505.07291">https://arxiv.org/abs/2505.07291</a></div>
+  </div>
+  <div id="ref-xia2025mimo" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[32] </div><div class="csl-right-inline"><span class="nocase">B. Xia <em>et al.</em></span>, <span>“MiMo: Unlocking the reasoning potential of language model–from pretraining to posttraining,”</span> <em>arXiv preprint arXiv:2505.07608</em>, 2025.</div>
+  </div>
+  <div id="ref-yang2025qwen3" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[33] </div><div class="csl-right-inline"><span class="nocase">A. Yang <em>et al.</em></span>, <span>“<span>Qwen3</span> technical report.”</span> 2025. doi: <a href="https://doi.org/10.48550/arXiv.2505.09388">10.48550/arXiv.2505.09388</a>.</div>
+  </div>
+  <div id="ref-liu2025hunyuan" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[34] </div><div class="csl-right-inline"><span class="nocase">A. Liu, B. Zhou, C. Xu, <em>et al.</em></span>, <span>“Hunyuan‑TurboS: Advancing large language models through mamba‑transformer synergy and adaptive chain‑of‑thought,”</span> <em>arXiv preprint arXiv:2505.15431</em>, 2025.</div>
+  </div>
+  <div id="ref-he2025skyworkor1" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[35] </div><div class="csl-right-inline"><span class="nocase">J. He, J. Liu, C. Y. Liu, <em>et al.</em></span>, <span>“Skywork open reasoner 1 technical report,”</span> <em>arXiv preprint arXiv:2505.22312</em>, 2025.</div>
+  </div>
+  <div id="ref-coreteam2025mimovltechnicalreport" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[36] </div><div class="csl-right-inline">C. Team <em>et al.</em>, <span>“MiMo-VL technical report.”</span> 2025. Available: <a href="https://arxiv.org/abs/2506.03569">https://arxiv.org/abs/2506.03569</a></div>
+  </div>
+  <div id="ref-guha2025openthoughts" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[37] </div><div class="csl-right-inline"><span class="nocase">E. Guha, R. Marten, S. Keh, <em>et al.</em></span>, <span>“OpenThoughts: Data recipes for reasoning models,”</span> <em>arXiv preprint arXiv:2506.04178</em>, 2025.</div>
+  </div>
+  <div id="ref-mistral2025magistral" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[38] </div><div class="csl-right-inline">Mistral AI, <span>“Magistral: Scaling reinforcement learning for reasoning in large language models,”</span> Mistral AI, 2025. Available: <a href="https://mistral.ai/static/research/magistral.pdf">https://mistral.ai/static/research/magistral.pdf</a></div>
+  </div>
+  <div id="ref-minimax2025minimax_m1" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[39] </div><div class="csl-right-inline">MiniMax, <span>“MiniMax-M1: Scaling test-time compute efficiently with lightning attention.”</span> 2025. doi: <a href="https://doi.org/10.48550/arXiv.2506.13585">10.48550/arXiv.2506.13585</a>.</div>
+  </div>
+  <div id="ref-kimiteam2025kimik2" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[40] </div><div class="csl-right-inline">K. Team <em>et al.</em>, <span>“Kimi K2: Open agentic intelligence.”</span> 2025. Available: <a href="https://arxiv.org/abs/2507.20534">https://arxiv.org/abs/2507.20534</a></div>
+  </div>
+  <div id="ref-zeng2025glm45" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[41] </div><div class="csl-right-inline">A. Zeng <em>et al.</em>, <span>“GLM-4.5: Agentic, reasoning, and coding (ARC) foundation models.”</span> 2025. doi: <a href="https://doi.org/10.48550/arXiv.2508.06471">10.48550/arXiv.2508.06471</a>.</div>
+  </div>
+  <div id="ref-nvidia2025nemotronnano2" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[42] </div><div class="csl-right-inline">NVIDIA, <span>“NVIDIA nemotron nano 2: An accurate and efficient hybrid mamba-transformer reasoning model.”</span> 2025. Available: <a href="https://arxiv.org/abs/2508.14444">https://arxiv.org/abs/2508.14444</a></div>
+  </div>
+  <div id="ref-llm3602025k2think" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[43] </div><div class="csl-right-inline">Z. Cheng <em>et al.</em>, <span>“K2-think: A parameter-efficient reasoning system.”</span> 2025. Available: <a href="https://arxiv.org/abs/2509.07604">https://arxiv.org/abs/2509.07604</a></div>
+  </div>
+  <div id="ref-mlcteam2025longcat" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[44] </div><div class="csl-right-inline">M. L. Team, <span>“Introducing LongCat-flash-thinking: A technical report.”</span> 2025. Available: <a href="https://arxiv.org/abs/2509.18883">https://arxiv.org/abs/2509.18883</a></div>
+  </div>
+  <div id="ref-ringteam2025everystepevolves" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[45] </div><div class="csl-right-inline">L. Team <em>et al.</em>, <span>“Every step evolves: Scaling reinforcement learning for trillion-scale thinking model.”</span> 2025. Available: <a href="https://arxiv.org/abs/2510.18855">https://arxiv.org/abs/2510.18855</a></div>
+  </div>
+  <div id="ref-teamolmo2025olmo3" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[46] </div><div class="csl-right-inline">T. Olmo <em>et al.</em>, <span>“Olmo 3.”</span> 2025. Available: <a href="https://arxiv.org/abs/2512.13961">https://arxiv.org/abs/2512.13961</a></div>
+  </div>
+  <div id="ref-deepseekai2025v32" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[47] </div><div class="csl-right-inline">DeepSeek-AI, <span>“DeepSeek-V3.2: Pushing the frontier of open large language models.”</span> 2025. Available: <a href="https://arxiv.org/abs/2512.02556">https://arxiv.org/abs/2512.02556</a></div>
+  </div>
+  <div id="ref-liu2025k2" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[48] </div><div class="csl-right-inline"><span class="nocase">Z. Liu <em>et al.</em></span>, <span>“K2-V2: A 360-open, reasoning-enhanced LLM,”</span> <em>arXiv preprint arXiv:2512.06201</em>, 2025.</div>
+  </div>
+  <div id="ref-nvidia2025nemotron3nano" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[49] </div><div class="csl-right-inline">NVIDIA, <span>“Nemotron 3 nano: Open, efficient mixture-of-experts hybrid mamba-transformer model for agentic reasoning,”</span> NVIDIA, Technical Report, 2025. Available: <a href="https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3-Nano-Technical-Report.pdf">https://research.nvidia.com/labs/nemotron/files/NVIDIA-Nemotron-3-Nano-Technical-Report.pdf</a></div>
+  </div>
+  <div id="ref-mimo2025flash" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[50] </div><div class="csl-right-inline"><span class="nocase">Xiaomi LLM-Core Team <em>et al.</em></span>, <span>“MiMo-V2-flash technical report.”</span> Jan. 2026. doi: <a href="https://doi.org/10.48550/arXiv.2601.02780">10.48550/arXiv.2601.02780</a>.</div>
+  </div>
+  <div id="ref-wang2025ragenunderstandingselfevolutionllm" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[51] </div><div class="csl-right-inline">Z. Wang <em>et al.</em>, <span>“RAGEN: Understanding self-evolution in LLM agents via multi-turn reinforcement learning.”</span> 2025. Available: <a href="https://arxiv.org/abs/2504.20073">https://arxiv.org/abs/2504.20073</a></div>
+  </div>
+  <div id="ref-yu2025dapo" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[52] </div><div class="csl-right-inline">Q. Yu <em>et al.</em>, <span>“DAPO: An open-source LLM reinforcement learning system at scale.”</span> 2025.</div>
+  </div>
+  <div id="ref-shao2025spurious" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[53] </div><div class="csl-right-inline">R. Shao <em>et al.</em>, <span>“Spurious rewards: Rethinking training signals in RLVR.”</span> <a href="https://rethink-rlvr.notion.site/Spurious-Rewards-Rethinking-Training-Signals-in-RLVR-1f4df34dac1880948858f95aeb88872f" class="uri">https://rethink-rlvr.notion.site/Spurious-Rewards-Rethinking-Training-Signals-in-RLVR-1f4df34dac1880948858f95aeb88872f</a>, 2025.</div>
+  </div>
+  <div id="ref-liu2025understanding" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[54] </div><div class="csl-right-inline">Z. Liu <em>et al.</em>, <span>“Understanding R1-zero-like training: A critical perspective,”</span> <em>arXiv preprint arXiv:2503.20783</em>, Mar. 2025, Available: <a href="https://arxiv.org/abs/2503.20783">https://arxiv.org/abs/2503.20783</a></div>
+  </div>
+  <div id="ref-anthropic2025claude4" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[55] </div><div class="csl-right-inline">Anthropic, <span>“Claude 4.”</span> May 2025. Available: <a href="https://www.anthropic.com/news/claude-4">https://www.anthropic.com/news/claude-4</a></div>
+  </div>
+  <div id="ref-aggarwal2025l1" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[56] </div><div class="csl-right-inline">P. Aggarwal and S. Welleck, <span>“L1: Controlling how long a reasoning model thinks with reinforcement learning,”</span> <em>arXiv preprint arXiv:2503.04697</em>, 2025.</div>
+  </div>
+  <div id="ref-khatri2025art" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[57] </div><div class="csl-right-inline">D. Khatri <em>et al.</em>, <span>“The art of scaling reinforcement learning compute for llms,”</span> <em>arXiv preprint arXiv:2510.13786</em>, 2025.</div>
+  </div>
+  </div>

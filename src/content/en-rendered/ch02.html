@@ -1,0 +1,138 @@
+<h1 id="a-tiny-history-of-rlhf">A Tiny History of RLHF</h1>
+  <p>RLHF and its related methods are very new. We highlight history to show how recently the procedures were formalized, and how much of this documentation is in the academic literature. With this, we want to emphasize that RLHF is very rapidly evolving, so the chapter sets the stage for a book that will express uncertainty over certain methods and an expectation that some details can change around a few, core practices. Otherwise, the papers and methods listed here showcase why many pieces of the RLHF pipeline are what they are, as some of the seminal papers were for applications totally distinct from modern language models.</p>
+  <p>In this chapter we detail the key papers and projects that got the RLHF field to where it is today. This is not intended to be a comprehensive review of RLHF and the related fields, but rather a starting point and retelling of how we got to today. It is intentionally focused on recent work that led to ChatGPT. There is substantial further work in the RL literature on learning from preferences <span class="citation" data-cites="wirth2017survey"><a href="#ref-wirth2017survey" role="doc-biblioref">[1]</a></span>. For a more exhaustive list, you should use a proper survey paper <span class="citation" data-cites="kaufmann2023survey"><a href="#ref-kaufmann2023survey" role="doc-biblioref">[2]</a></span>, <span class="citation" data-cites="casper2023open"><a href="#ref-casper2023open" role="doc-biblioref">[3]</a></span>.</p>
+  <figure id="fig:rlhf_timeline">
+  <img src="/assets/en-figures/rlhf_timeline.png" data-dark-src="/assets/en-figures/rlhf_timeline-dark.png" alt="Figure 1: Timeline of key developments in RLHF discussed in this chapter, from early work on RL from preferences through the adoption of RLHF in large language models." />
+  <figcaption aria-hidden="true">Figure 1: Timeline of key developments in RLHF discussed in this chapter, from early work on RL from preferences through the adoption of RLHF in large language models.</figcaption>
+  </figure>
+  <h2 id="origins-to-2018-rl-on-preferences">Origins to 2018: RL on Preferences</h2>
+  <p>The field has recently been popularized with the growth of Deep Reinforcement Learning and has grown into a broader study of the applications of LLMs from many large technology companies. Still, many of the techniques used today are deeply related to core techniques from early literature on RL from preferences.</p>
+  <p>One of the first papers with an approach similar to modern RLHF was <em>TAMER</em>. <em>TAMER: Training an Agent Manually via Evaluative Reinforcement</em> proposed an approach in which humans iteratively scored an agent’s actions to learn a reward model, which was used to learn the action policy <span class="citation" data-cites="knox2008tamer"><a href="#ref-knox2008tamer" role="doc-biblioref">[4]</a></span>. Other work, concurrently or soon after, proposed an actor-critic algorithm, COACH, where human feedback (both positive and negative) is used to tune the advantage function <span class="citation" data-cites="macglashan2017interactive"><a href="#ref-macglashan2017interactive" role="doc-biblioref">[5]</a></span>.</p>
+  <p>The primary reference, Christiano et al. 2017, is an application of RLHF applied to preferences between trajectories of agents within Atari games <span class="citation" data-cites="christiano2017deep"><a href="#ref-christiano2017deep" role="doc-biblioref">[6]</a></span>. This work introducing RLHF followed soon after DeepMind’s seminal work in reinforcement learning on Deep Q-Networks (DQN), which showed that RL agents can solve popular video games learning from scratch. The work shows that humans choosing between trajectories can be more effective in some domains than directly interacting with the environment. This uses some clever conditions, but is impressive nonetheless.</p>
+  <figure id="fig:rlhf_schematic">
+  <img src="/assets/en-figures/rlhf_schematic.png" style="width:66.0%" data-dark-src="/assets/en-figures/rlhf_schematic-dark.png" alt="Figure 2: The core RLHF loop from Christiano et al. (2017): the reward predictor is trained asynchronously from comparisons of trajectory segments, and the agent maximizes predicted reward." />
+  <figcaption aria-hidden="true">Figure 2: The core RLHF loop from Christiano et al. (2017): the reward predictor is trained asynchronously from comparisons of trajectory segments, and the agent maximizes predicted reward.</figcaption>
+  </figure>
+  <p>This method was expanded upon with more direct reward modeling <span class="citation" data-cites="ibarz2018reward"><a href="#ref-ibarz2018reward" role="doc-biblioref">[7]</a></span> and the adoption of deep learning within early RLHF work was capped by an extension to TAMER with neural network models just one year later <span class="citation" data-cites="warnell2018deep"><a href="#ref-warnell2018deep" role="doc-biblioref">[8]</a></span>.</p>
+  <p>This era began to transition, as reward models as a general notion were proposed as a method for studying alignment, rather than just a tool for solving RL problems <span class="citation" data-cites="leike2018scalable"><a href="#ref-leike2018scalable" role="doc-biblioref">[9]</a></span>.</p>
+  <h2 id="to-2022-rl-from-human-preferences-on-language-models">2019 to 2022: RL from Human Preferences on Language Models</h2>
+  <p>Reinforcement learning from human feedback, also referred to regularly as reinforcement learning from human preferences in its early days, was quickly adopted by AI labs increasingly turning to scaling large language models. A large portion of this work began between GPT-2, in 2019, and GPT-3, in 2020. The earliest work in 2019, <em>Fine-Tuning Language Models from Human Preferences</em> has many striking similarities to modern work on RLHF and the content that we will cover in this book <span class="citation" data-cites="ziegler2019fine"><a href="#ref-ziegler2019fine" role="doc-biblioref">[10]</a></span>. Many canonical terms, such as learning reward models, KL distances, feedback diagrams, etc., were formalized in this paper, though the evaluation tasks for the final models and their capabilities were different from what people are doing today. From here, RLHF was applied to a variety of tasks. Important examples include general summarization <span class="citation" data-cites="stiennon2020learning"><a href="#ref-stiennon2020learning" role="doc-biblioref">[11]</a></span>, recursive summarization of books <span class="citation" data-cites="wu2021recursively"><a href="#ref-wu2021recursively" role="doc-biblioref">[12]</a></span>, instruction following (InstructGPT) <span class="citation" data-cites="ouyang2022training"><a href="#ref-ouyang2022training" role="doc-biblioref">[13]</a></span>, browser-assisted question-answering (WebGPT) <span class="citation" data-cites="nakano2021webgpt"><a href="#ref-nakano2021webgpt" role="doc-biblioref">[14]</a></span>, supporting answers with citations (GopherCite) <span class="citation" data-cites="menick2022teaching"><a href="#ref-menick2022teaching" role="doc-biblioref">[15]</a></span>, and general dialogue (Sparrow) <span class="citation" data-cites="glaese2022improving"><a href="#ref-glaese2022improving" role="doc-biblioref">[16]</a></span>.</p>
+  <p>Aside from applications, a number of seminal papers defined key areas for the future of RLHF, including those on:</p>
+  <ol type="1">
+  <li>Reward model over-optimization <span class="citation" data-cites="gao2023scaling"><a href="#ref-gao2023scaling" role="doc-biblioref">[17]</a></span>: The ability for RL optimizers to over-fit to models trained on preference data,</li>
+  <li>Language models as a general area of study for alignment <span class="citation" data-cites="askell2021general"><a href="#ref-askell2021general" role="doc-biblioref">[18]</a></span>, and</li>
+  <li>Red teaming <span class="citation" data-cites="ganguli2022red"><a href="#ref-ganguli2022red" role="doc-biblioref">[19]</a></span> – the process of assessing the safety of a language model.</li>
+  </ol>
+  <p>Work continued on refining RLHF for application to chat models. Anthropic continued to use it extensively for early versions of Claude <span class="citation" data-cites="bai2022training"><a href="#ref-bai2022training" role="doc-biblioref">[20]</a></span> and early RLHF open-source tools emerged <span class="citation" data-cites="ramamurthy2022reinforcement"><a href="#ref-ramamurthy2022reinforcement" role="doc-biblioref">[21]</a></span>, <span class="citation" data-cites="havrilla-etal-2023-trlx"><a href="#ref-havrilla-etal-2023-trlx" role="doc-biblioref">[22]</a></span>, <span class="citation" data-cites="vonwerra2022trl"><a href="#ref-vonwerra2022trl" role="doc-biblioref">[23]</a></span>.</p>
+  <h2 id="to-the-present-the-chatgpt-era">2023 to the Present: The ChatGPT Era</h2>
+  <p>The announcement of ChatGPT was very clear about the role of RLHF in its training <span class="citation" data-cites="openai2022chatgpt"><a href="#ref-openai2022chatgpt" role="doc-biblioref">[24]</a></span>:</p>
+  <blockquote>
+  <p>We trained this model using Reinforcement Learning from Human Feedback (RLHF), using the same methods as InstructGPT, but with slight differences in the data collection setup.</p>
+  </blockquote>
+  <p>Since then, RLHF has been used extensively in leading language models. It is well known to be used in Anthropic’s Constitutional AI for Claude <span class="citation" data-cites="bai2022constitutional"><a href="#ref-bai2022constitutional" role="doc-biblioref">[25]</a></span>, Meta’s Llama 2 <span class="citation" data-cites="touvron2023llama"><a href="#ref-touvron2023llama" role="doc-biblioref">[26]</a></span> and Llama 3 <span class="citation" data-cites="dubey2024llama"><a href="#ref-dubey2024llama" role="doc-biblioref">[27]</a></span>, Nvidia’s Nemotron <span class="citation" data-cites="adler2024nemotron"><a href="#ref-adler2024nemotron" role="doc-biblioref">[28]</a></span>, Ai2’s Tülu 3 <span class="citation" data-cites="lambert2024t"><a href="#ref-lambert2024t" role="doc-biblioref">[29]</a></span>, and more.</p>
+  <p>Today, RLHF is growing into a broader field of preference fine-tuning (PreFT), including new applications such as process rewards for intermediate reasoning steps <span class="citation" data-cites="lightman2023let"><a href="#ref-lightman2023let" role="doc-biblioref">[30]</a></span>, covered in Chapter 5; direct alignment algorithms inspired by Direct Preference Optimization (DPO) <span class="citation" data-cites="rafailov2024direct"><a href="#ref-rafailov2024direct" role="doc-biblioref">[31]</a></span>, covered in Chapter 8; learning from execution feedback from code or math <span class="citation" data-cites="kumar2024training"><a href="#ref-kumar2024training" role="doc-biblioref">[32]</a></span>, <span class="citation" data-cites="singh2023beyond"><a href="#ref-singh2023beyond" role="doc-biblioref">[33]</a></span> and other online reasoning methods inspired by OpenAI’s o1 <span class="citation" data-cites="openai2024o1"><a href="#ref-openai2024o1" role="doc-biblioref">[34]</a></span>, covered in Chapter 7.</p>
+  <h1 class="unnumbered" id="bibliography">Bibliography</h1>
+  <div id="refs" class="references csl-bib-body" data-entry-spacing="0" role="list">
+  <div id="ref-wirth2017survey" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[1] </div><div class="csl-right-inline">C. Wirth, R. Akrour, G. Neumann, and J. Fürnkranz, <span>“A survey of preference-based reinforcement learning methods,”</span> <em>Journal of Machine Learning Research</em>, vol. 18, no. 136, pp. 1–46, 2017.</div>
+  </div>
+  <div id="ref-kaufmann2023survey" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[2] </div><div class="csl-right-inline">T. Kaufmann, P. Weng, V. Bengs, and E. Hüllermeier, <span>“A survey of reinforcement learning from human feedback,”</span> <em>Transactions on Machine Learning Research (TMLR)</em>, 2025.</div>
+  </div>
+  <div id="ref-casper2023open" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[3] </div><div class="csl-right-inline"><span class="nocase">S. Casper <em>et al.</em></span>, <span>“Open problems and fundamental limitations of reinforcement learning from human feedback,”</span> <em>Transactions on Machine Learning Research (TMLR)</em>, 2023.</div>
+  </div>
+  <div id="ref-knox2008tamer" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[4] </div><div class="csl-right-inline">W. B. Knox and P. Stone, <span>“Tamer: Training an agent manually via evaluative reinforcement,”</span> in <em>2008 7th IEEE international conference on development and learning</em>, IEEE, 2008, pp. 292–297.</div>
+  </div>
+  <div id="ref-macglashan2017interactive" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[5] </div><div class="csl-right-inline">J. MacGlashan <em>et al.</em>, <span>“Interactive learning from policy-dependent human feedback,”</span> in <em>International conference on machine learning</em>, PMLR, 2017, pp. 2285–2294.</div>
+  </div>
+  <div id="ref-christiano2017deep" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[6] </div><div class="csl-right-inline">P. F. Christiano, J. Leike, T. Brown, M. Martic, S. Legg, and D. Amodei, <span>“Deep reinforcement learning from human preferences,”</span> <em>Advances in neural information processing systems</em>, vol. 30, 2017.</div>
+  </div>
+  <div id="ref-ibarz2018reward" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[7] </div><div class="csl-right-inline">B. Ibarz, J. Leike, T. Pohlen, G. Irving, S. Legg, and D. Amodei, <span>“Reward learning from human preferences and demonstrations in atari,”</span> <em>Advances in neural information processing systems</em>, vol. 31, 2018.</div>
+  </div>
+  <div id="ref-warnell2018deep" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[8] </div><div class="csl-right-inline">G. Warnell, N. Waytowich, V. Lawhern, and P. Stone, <span>“Deep tamer: Interactive agent shaping in high-dimensional state spaces,”</span> in <em>Proceedings of the AAAI conference on artificial intelligence</em>, 2018.</div>
+  </div>
+  <div id="ref-leike2018scalable" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[9] </div><div class="csl-right-inline">J. Leike, D. Krueger, T. Everitt, M. Martic, V. Maini, and S. Legg, <span>“Scalable agent alignment via reward modeling: A research direction,”</span> <em>arXiv preprint arXiv:1811.07871</em>, 2018.</div>
+  </div>
+  <div id="ref-ziegler2019fine" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[10] </div><div class="csl-right-inline">D. M. Ziegler <em>et al.</em>, <span>“Fine-tuning language models from human preferences,”</span> <em>arXiv preprint arXiv:1909.08593</em>, 2019.</div>
+  </div>
+  <div id="ref-stiennon2020learning" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[11] </div><div class="csl-right-inline">N. Stiennon <em>et al.</em>, <span>“Learning to summarize with human feedback,”</span> <em>Advances in Neural Information Processing Systems</em>, vol. 33, pp. 3008–3021, 2020.</div>
+  </div>
+  <div id="ref-wu2021recursively" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[12] </div><div class="csl-right-inline">J. Wu <em>et al.</em>, <span>“Recursively summarizing books with human feedback,”</span> <em>arXiv preprint arXiv:2109.10862</em>, 2021.</div>
+  </div>
+  <div id="ref-ouyang2022training" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[13] </div><div class="csl-right-inline"><span class="nocase">L. Ouyang <em>et al.</em></span>, <span>“Training language models to follow instructions with human feedback,”</span> <em>Advances in neural information processing systems</em>, vol. 35, pp. 27730–27744, 2022.</div>
+  </div>
+  <div id="ref-nakano2021webgpt" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[14] </div><div class="csl-right-inline"><span class="nocase">R. Nakano <em>et al.</em></span>, <span>“Webgpt: Browser-assisted question-answering with human feedback,”</span> <em>arXiv preprint arXiv:2112.09332</em>, 2021.</div>
+  </div>
+  <div id="ref-menick2022teaching" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[15] </div><div class="csl-right-inline"><span class="nocase">J. Menick <em>et al.</em></span>, <span>“Teaching language models to support answers with verified quotes,”</span> <em>arXiv preprint arXiv:2203.11147</em>, 2022.</div>
+  </div>
+  <div id="ref-glaese2022improving" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[16] </div><div class="csl-right-inline"><span class="nocase">A. Glaese <em>et al.</em></span>, <span>“Improving alignment of dialogue agents via targeted human judgements,”</span> <em>arXiv preprint arXiv:2209.14375</em>, 2022.</div>
+  </div>
+  <div id="ref-gao2023scaling" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[17] </div><div class="csl-right-inline">L. Gao, J. Schulman, and J. Hilton, <span>“Scaling laws for reward model overoptimization,”</span> in <em>International conference on machine learning</em>, PMLR, 2023, pp. 10835–10866.</div>
+  </div>
+  <div id="ref-askell2021general" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[18] </div><div class="csl-right-inline"><span class="nocase">A. Askell <em>et al.</em></span>, <span>“A general language assistant as a laboratory for alignment,”</span> <em>arXiv preprint arXiv:2112.00861</em>, 2021.</div>
+  </div>
+  <div id="ref-ganguli2022red" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[19] </div><div class="csl-right-inline"><span class="nocase">D. Ganguli <em>et al.</em></span>, <span>“Red teaming language models to reduce harms: Methods, scaling behaviors, and lessons learned,”</span> <em>arXiv preprint arXiv:2209.07858</em>, 2022.</div>
+  </div>
+  <div id="ref-bai2022training" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[20] </div><div class="csl-right-inline"><span class="nocase">Y. Bai <em>et al.</em></span>, <span>“Training a helpful and harmless assistant with reinforcement learning from human feedback,”</span> <em>arXiv preprint arXiv:2204.05862</em>, 2022.</div>
+  </div>
+  <div id="ref-ramamurthy2022reinforcement" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[21] </div><div class="csl-right-inline">R. Ramamurthy <em>et al.</em>, <span>“Is reinforcement learning (not) for natural language processing: Benchmarks, baselines, and building blocks for natural language policy optimization,”</span> in <em>International conference on learning representations (ICLR)</em>, 2023.</div>
+  </div>
+  <div id="ref-havrilla-etal-2023-trlx" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[22] </div><div class="csl-right-inline">A. Havrilla <em>et al.</em>, <span>“Trl<span>X</span>: A framework for large scale reinforcement learning from human feedback,”</span> in <em>Proceedings of the 2023 conference on empirical methods in natural language processing</em>, Singapore: Association for Computational Linguistics, Dec. 2023, pp. 8578–8595. doi: <a href="https://doi.org/10.18653/v1/2023.emnlp-main.530">10.18653/v1/2023.emnlp-main.530</a>.</div>
+  </div>
+  <div id="ref-vonwerra2022trl" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[23] </div><div class="csl-right-inline">L. von Werra <em>et al.</em>, <span>“TRL: Transformer reinforcement learning,”</span> <em>GitHub repository</em>. <a href="https://github.com/huggingface/trl" class="uri">https://github.com/huggingface/trl</a>; GitHub, 2020.</div>
+  </div>
+  <div id="ref-openai2022chatgpt" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[24] </div><div class="csl-right-inline">OpenAI, <span>“ChatGPT: Optimizing language models for dialogue.”</span> <a href="https://openai.com/blog/chatgpt/" class="uri">https://openai.com/blog/chatgpt/</a>, 2022.</div>
+  </div>
+  <div id="ref-bai2022constitutional" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[25] </div><div class="csl-right-inline"><span class="nocase">Y. Bai <em>et al.</em></span>, <span>“Constitutional ai: Harmlessness from ai feedback,”</span> <em>arXiv preprint arXiv:2212.08073</em>, 2022.</div>
+  </div>
+  <div id="ref-touvron2023llama" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[26] </div><div class="csl-right-inline"><span class="nocase">H. Touvron <em>et al.</em></span>, <span>“Llama 2: Open foundation and fine-tuned chat models,”</span> <em>arXiv preprint arXiv:2307.09288</em>, 2023.</div>
+  </div>
+  <div id="ref-dubey2024llama" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[27] </div><div class="csl-right-inline"><span class="nocase">A. Grattafiori <em>et al.</em></span>, <span>“The llama 3 herd of models,”</span> <em>arXiv preprint arXiv:2407.21783</em>, 2024.</div>
+  </div>
+  <div id="ref-adler2024nemotron" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[28] </div><div class="csl-right-inline"><span class="nocase">B. Adler <em>et al.</em></span>, <span>“Nemotron-4 340B technical report,”</span> <em>arXiv preprint arXiv:2406.11704</em>, 2024.</div>
+  </div>
+  <div id="ref-lambert2024t" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[29] </div><div class="csl-right-inline"><span class="nocase">N. Lambert <em>et al.</em></span>, <span>“Tulu 3: Pushing frontiers in open language model post-training,”</span> <em>arXiv preprint arXiv:2411.15124</em>, 2024.</div>
+  </div>
+  <div id="ref-lightman2023let" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[30] </div><div class="csl-right-inline">H. Lightman <em>et al.</em>, <span>“Let’s verify step by step,”</span> in <em>International conference on learning representations (ICLR)</em>, 2024.</div>
+  </div>
+  <div id="ref-rafailov2024direct" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[31] </div><div class="csl-right-inline">R. Rafailov, A. Sharma, E. Mitchell, C. D. Manning, S. Ermon, and C. Finn, <span>“Direct preference optimization: Your language model is secretly a reward model,”</span> <em>Advances in Neural Information Processing Systems</em>, vol. 36, 2023.</div>
+  </div>
+  <div id="ref-kumar2024training" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[32] </div><div class="csl-right-inline"><span class="nocase">A. Kumar <em>et al.</em></span>, <span>“Training language models to self-correct via reinforcement learning,”</span> in <em>International conference on learning representations (ICLR)</em>, 2025.</div>
+  </div>
+  <div id="ref-singh2023beyond" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[33] </div><div class="csl-right-inline"><span class="nocase">A. Singh <em>et al.</em></span>, <span>“Beyond human data: Scaling self-training for problem-solving with language models,”</span> <em>Transactions on Machine Learning Research (TMLR)</em>, 2024.</div>
+  </div>
+  <div id="ref-openai2024o1" class="csl-entry" role="listitem">
+  <div class="csl-left-margin">[34] </div><div class="csl-right-inline">OpenAI, <span>“Introducing OpenAI o1-preview.”</span> Sept. 2024. Available: <a href="https://openai.com/index/introducing-openai-o1-preview/">https://openai.com/index/introducing-openai-o1-preview/</a></div>
+  </div>
+  </div>
