@@ -1,3 +1,5 @@
+import { ChapterHeaderBadges } from "@/components/ChapterHeaderBadges";
+import { ChapterHeaderMeta } from "@/components/ChapterHeaderMeta";
 import { ChapterRunner } from "@/components/ChapterRunner";
 import { PageJumpButton } from "@/components/PageJumpButton";
 import { Pager } from "@/components/Pager";
@@ -62,6 +64,8 @@ export function ChapterContent({ slug, locale, dict, markdown }: Props) {
         <Toc dict={dict} />
         <main className="main">
           <article className="prose">
+            <ChapterHeaderBadges slug={slug} locale={locale} />
+            <ChapterHeaderMeta slug={slug} locale={locale} />
             <div id="content" />
           </article>
           <section id="lab" className="lab" hidden>

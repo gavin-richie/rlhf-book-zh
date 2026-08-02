@@ -1,4 +1,5 @@
 import { ChapterHeaderBadges } from "@/components/ChapterHeaderBadges";
+import { ChapterHeaderMeta } from "@/components/ChapterHeaderMeta";
 import { CitationTooltips } from "@/components/CitationTooltips";
 import { EnglishRunner } from "@/components/EnglishRunner";
 import { EnglishTopbar } from "@/components/EnglishTopbar";
@@ -38,6 +39,7 @@ export function EnglishChapterContent({ slug, renderedHtml }: Props) {
         <Toc dict={dict} />
         <main className="main">
           <ChapterHeaderBadges slug={slug} locale="en" />
+          <ChapterHeaderMeta slug={slug} locale="en" />
           <article
             id="content"
             className="prose"

@@ -55,20 +55,15 @@ function widgetScriptFor(slug: string, locale: Locale): string {
 }
 
 /**
- * Strip YAML frontmatter from markdown. Returns the body without the
- * --- ... --- wrapper.
+ * Strip YAML frontmatter from markdown. Tolerant of CRLF line endings and a
+ * leading HTML license comment that precedes the `---` opening delimiter
+ * (the upstream .en.md / .zh-Hans.md files start with `<!-- ... -->` then a
+ * blank line, then `---`).
  */
 function stripFrontmatter(md: string): string {
-  const yml = md.match(/^---\n([\s\S]*?)\n---/);
-  if (yml) return md.slice(yml[0].length).trimStart();
-  return md;
-}
-
-/**
- * Escape HTML to prevent XSS in frontmatter values.
- */
-function esc(s: string): string {
-  return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  const m = md.match(/^[\s\S]*?---\r?\n([\s\S]*?)\r?\n---/);
+  if (!m) return md;
+  return md.slice(m[0].length).replace(/^\r?\n/, "");
 }
 
 /**
@@ -85,7 +80,7 @@ function renderCurrentChapter(dict: Dictionary) {
   // 1) Defensive: even though we already escape `</script` before injection.
   md = md.replaceAll("</script", "<\\/script");
 
-  // Strip YAML frontmatter
+  // Strip YAML frontmatter (handles CRLF + leading HTML license comment).
   md = stripFrontmatter(md);
 
   // 2) Rewrite figure paths to absolute /assets/ URLs. The upstream markdown
@@ -115,58 +110,13 @@ function renderCurrentChapter(dict: Dictionary) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const html = (window as any).marked.parse(md, { mangle: false });
 
-  // Resolve lecture items from frontmatter — parse directly from raw markdown
-  const lectures: { video: string; label: string }[] = [];
-  const rawMd = mdEl.textContent ?? "";
-  const pairRe = /video:\s*"([^"]*)"\s*\n\s*label:\s*"([^"]*)"/g;
-  let pm: RegExpExecArray | null;
-  while ((pm = pairRe.exec(rawMd)) !== null) {
-    lectures.push({ video: pm[1], label: pm[2] });
-  }
-
-  // Build chapter badges HTML (lectures, prev/next, GitHub stars)
-  const badges: string[] = [];
-
-  // Lecture badges
-  for (const lec of lectures) {
-    badges.push(
-      `<a class="badge badge--lecture" href="${esc(lec.video)}" target="_blank" rel="noopener"><svg class="badge__ico" width="14" height="14" viewBox="0 0 24 24" fill="currentColor"><polygon points="5 3 19 12 5 21 5 3"/></svg>${esc(lec.label)}</a>`,
-    );
-  }
-
-  // Prev/Next chapter badges
-  for (const dir of ["prev", "next"] as const) {
-    const titleRe = new RegExp(`${dir}-chapter:\\s*"([^"]*)"`, "i");
-    const urlRe = new RegExp(`${dir}-url:\\s*"([^"]*)"`, "i");
-    const titleMatch = rawMd.match(titleRe);
-    const urlMatch = rawMd.match(urlRe);
-    if (titleMatch && urlMatch) {
-      badges.push(
-        `<a class="badge badge--nav badge--${dir}" href="${esc(urlMatch[1])}"><span class="badge__dir">${dir === "prev" ? "←" : "→"}</span>${esc(titleMatch[1])}</a>`,
-      );
-    }
-  }
-
-  // GitHub stars badge
-  const starsUrl =
-    "https://img.shields.io/github/stars/ai-twinkle/rlhf-book-zh-tw?style=flat-square&logo=github&label=Stars&color=blue";
-  badges.push(
-    `<a class="badge badge--stars" href="https://github.com/ai-twinkle/rlhf-book-zh-tw" target="_blank" rel="noopener"><img src="${starsUrl}" alt="GitHub stars" style="height:20px;vertical-align:middle"/></a>`,
+  content.innerHTML = html.replace(/⦀M(\d+)⦀/g, (_match: string, i: string) =>
+    mathStore[+i]
+      .replace(/\{#[a-zA-Z0-9_-]+\}/g, "")
+      .replaceAll("&", "&amp;")
+      .replaceAll("<", "&lt;")
+      .replaceAll(">", "&gt;"),
   );
-
-  // Build final content: badges prepended, then markdown HTML
-  const badgeHtml = badges.length > 0 ? `<div class="chapter-badges">${badges.join("")}</div>` : "";
-
-  content.innerHTML =
-    badgeHtml +
-    html
-      .replace(/⦀M(\d+)⦀/g, (_match: string, i: string) =>
-        mathStore[+i]
-          .replace(/\{#[a-zA-Z0-9_-]+\}/g, "")
-          .replaceAll("&", "&amp;")
-          .replaceAll("<", "&lt;")
-          .replaceAll(">", "&gt;"),
-      );
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const renderMath = (window as any).renderMathInElement;
