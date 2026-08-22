@@ -10,6 +10,12 @@ type Props = {
   dict: Dictionary;
   /** Markdown source for the page; injected as <script type="text/markdown">. */
   markdown: string;
+  /**
+   * Per-chapter bibliography entries lifted verbatim from the upstream EN
+   * Pandoc output. Only populated for the Chinese-locale chapters (where
+   * the markdown uses `[@key]` style). Empty array = no bibliography.
+   */
+  bibliographyHtml?: string;
 };
 
 /**
@@ -67,10 +73,56 @@ function stripFrontmatter(md: string): string {
 }
 
 /**
+ * Strip Pandoc/Quarto figure attributes like `{#fig:slug}` that follow an
+ * image line. We keep the image line itself intact; the slug is stashed so
+ * the corresponding `<img>` can get `id="fig:slug"` after marked parses.
+ */
+type FigureSpec = { slug: string; alt: string; src: string };
+function extractFigureSpecs(md: string): { md: string; specs: FigureSpec[] } {
+  const specs: FigureSpec[] = [];
+  // Match `![alt](src){#fig:slug}` plus any trailing Quarto attributes such as
+  // `data-dark-src="…"`, `width=66%`, `.center`. The `([^}]*)` consumes any
+  // extra attribute text so the entire `{#fig:…}` block is removed from the
+  // markdown — without it, captions show the raw `{#fig:slug}` text on the page.
+  const re =
+    /!\[([^\]]*)\]\(([^)]+)\)\{#fig:([a-zA-Z0-9_-]+)([^}]*)\}/g;
+  const out = md.replace(re, (_m, alt: string, src: string, slug: string) => {
+    specs.push({ alt, src, slug });
+    return `![${alt}](${src})`;
+  });
+  return { md: out, specs };
+}
+
+/**
+ * Replace inline `@fig:slug` cross-refs with `<a href="#fig:slug">N</a>`
+ * using the order of `{#fig:slug}` definitions seen so far. Run only on the
+ * non-code / non-math segments so we don't break LaTeX or fenced code.
+ */
+function numberFigureRefs(
+  md: string,
+  specs: FigureSpec[],
+): { md: string; figMap: Map<string, number> } {
+  const figMap = new Map<string, number>();
+  specs.forEach((s, i) => figMap.set(s.slug, i + 1));
+  const segments = md.split(/(```[\s\S]*?```|`[^`\n]*`)/g);
+  const re = /@fig:([a-zA-Z0-9_-]+)/g;
+  const out = segments
+    .map((seg, i) => {
+      if (i % 2 === 1) return seg; // code segments preserved
+      return seg.replace(re, (_m, slug: string) => {
+        const n = figMap.get(slug);
+        return n != null ? `<a href="#fig-${slug}">${n}</a>` : `@fig:${slug}`;
+      });
+    })
+    .join("");
+  return { md: out, figMap };
+}
+
+/**
  * Port of `assets/app.js` — callable any number of times to render the
  * current chapter into `#content`.
  */
-function renderCurrentChapter(dict: Dictionary) {
+function renderCurrentChapter(dict: Dictionary, bibliographyHtml?: string) {
   const mdEl = document.getElementById("chapter-md");
   const content = document.getElementById("content");
   if (!mdEl || !content) return;
@@ -91,13 +143,18 @@ function renderCurrentChapter(dict: Dictionary) {
   md = md.replaceAll("../webapp/assets/", "/assets/");
   md = md.replaceAll('images/', '/assets/en-figures/');
 
-  // Stash inline math so `marked` doesn't trip over LaTeX _ and *.
+  // 3) Quarto-style figure specs: stash `{#fig:slug}` anchors so we can
+  //    re-attach them to the rendered <img>; convert `@fig:slug` to links.
+  const { md: withoutFigs, specs } = extractFigureSpecs(md);
+  const { md: withFigLinks } = numberFigureRefs(withoutFigs, specs);
+
+  // 4) Stash inline math so `marked` doesn't trip over LaTeX _ and *.
   const mathStore: string[] = [];
   const stash = (s: string) => {
     mathStore.push(s);
     return `⦀M${mathStore.length - 1}⦀`;
   };
-  const segments = md.split(/(```[\s\S]*?```|`[^`\n]*`)/g);
+  const segments = withFigLinks.split(/(```[\s\S]*?```|`[^`\n]*`)/g);
   md = segments
     .map((seg, i) => {
       if (i % 2 === 1) return seg; // code segments preserved
@@ -108,15 +165,102 @@ function renderCurrentChapter(dict: Dictionary) {
     .join("");
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const html = (window as any).marked.parse(md, { mangle: false });
-
-  content.innerHTML = html.replace(/⦀M(\d+)⦀/g, (_match: string, i: string) =>
+  const rawHtml = (window as any).marked.parse(md, { mangle: false }) as string;
+  const html = rawHtml.replace(/⦀M(\d+)⦀/g, (_match: string, i: string) =>
     mathStore[+i]
       .replace(/\{#[a-zA-Z0-9_-]+\}/g, "")
       .replaceAll("&", "&amp;")
       .replaceAll("<", "&lt;")
       .replaceAll(">", "&gt;"),
   );
+
+  content.innerHTML = html;
+
+  // 5) After marked: attach id="fig-…"> to the figures that match the spec
+  //    order. We match by the rewritten absolute image src.
+  const imgs = content.querySelectorAll<HTMLImageElement>("img");
+  let specIdx = 0;
+  imgs.forEach((img) => {
+    while (specIdx < specs.length) {
+      const spec = specs[specIdx];
+      const expectedSrc = spec.src.startsWith("/")
+        ? spec.src
+        : `/assets/en-figures/${spec.src.replace(/^.*?images\//, "")}`;
+      if (img.getAttribute("src") === expectedSrc || img.getAttribute("alt") === spec.alt) {
+        img.id = `fig-${spec.slug}`;
+        specIdx++;
+        return;
+      }
+      specIdx++;
+    }
+  });
+
+  // 6) Quarto-style citations: `[@key]` → numbered <span class="citation">.
+  //    First pass: build the map of key → display number in encounter order.
+  const citationMap = new Map<string, number>();
+  const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+  let n: Node | null;
+  const citeRe = /\[@([a-zA-Z0-9_-]+)\]/g;
+  while ((n = walker.nextNode())) {
+    const text = n.textContent ?? "";
+    citeRe.lastIndex = 0;
+    let m: RegExpExecArray | null;
+    while ((m = citeRe.exec(text)) !== null) {
+      const key = m[1];
+      if (!citationMap.has(key)) citationMap.set(key, citationMap.size + 1);
+    }
+  }
+  // Second pass: rewrite each citation. We must rebuild text nodes so
+  // marked HTML stays valid.
+  if (citationMap.size > 0) {
+    const tw = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
+    const targets: Text[] = [];
+    while ((n = tw.nextNode())) {
+      if (citeRe.test(n.textContent ?? "")) targets.push(n as Text);
+      citeRe.lastIndex = 0;
+    }
+    for (const t of targets) {
+      const text = t.textContent ?? "";
+      const frag = document.createDocumentFragment();
+      let last = 0;
+      citeRe.lastIndex = 0;
+      let mm: RegExpExecArray | null;
+      while ((mm = citeRe.exec(text)) !== null) {
+        if (mm.index > last) frag.appendChild(document.createTextNode(text.slice(last, mm.index)));
+        const key = mm[1];
+        const num = citationMap.get(key) ?? 0;
+        const span = document.createElement("span");
+        span.className = "citation";
+        span.setAttribute("data-cites", key);
+        const a = document.createElement("a");
+        a.href = `#ref-${key}`;
+        a.setAttribute("role", "doc-biblioref");
+        a.textContent = `[${num}]`;
+        span.appendChild(a);
+        frag.appendChild(span);
+        last = mm.index + mm[0].length;
+      }
+      if (last < text.length) frag.appendChild(document.createTextNode(text.slice(last)));
+      t.parentNode?.replaceChild(frag, t);
+    }
+  }
+
+  // 7) Append bibliography block if the caller passed one.
+  if (bibliographyHtml && bibliographyHtml.trim().length > 0) {
+    const heading = document.createElement("h1");
+    heading.className = "unnumbered";
+    heading.id = "bibliography";
+    heading.textContent = "参考文献";
+    content.appendChild(heading);
+
+    const wrap = document.createElement("div");
+    wrap.id = "refs";
+    wrap.className = "references csl-bib-body";
+    wrap.setAttribute("data-entry-spacing", "0");
+    wrap.setAttribute("role", "list");
+    wrap.innerHTML = bibliographyHtml;
+    content.appendChild(wrap);
+  }
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const renderMath = (window as any).renderMathInElement;
@@ -171,7 +315,13 @@ function renderCurrentChapter(dict: Dictionary) {
   }
 }
 
-export function ChapterRunner({ slug, locale, dict, markdown }: Props) {
+export function ChapterRunner({
+  slug,
+  locale,
+  dict,
+  markdown,
+  bibliographyHtml,
+}: Props) {
   useEffect(() => {
     let cancelled = false;
 
@@ -211,7 +361,7 @@ export function ChapterRunner({ slug, locale, dict, markdown }: Props) {
           // Give the widget script a tick to register window.ChapterWidget.
           await new Promise((r) => setTimeout(r, 0));
         }
-        if (!cancelled) renderCurrentChapter(dict);
+        if (!cancelled) renderCurrentChapter(dict, bibliographyHtml);
       } catch (err) {
         if (!cancelled) console.error("[chapter]", err);
       }
@@ -220,7 +370,7 @@ export function ChapterRunner({ slug, locale, dict, markdown }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [slug, locale, dict, markdown]);
+  }, [slug, locale, dict, markdown, bibliographyHtml]);
 
   return null;
 }

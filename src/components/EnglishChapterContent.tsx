@@ -34,7 +34,7 @@ export function EnglishChapterContent({ slug, renderedHtml }: Props) {
 
   return (
     <>
-      <EnglishTopbar title={title.current} locale="en" />
+      <EnglishTopbar title={title.current} locale="en" chapterSlug={slug} dict={dict} />
       <div className="layout">
         <Toc dict={dict} />
         <main className="main">

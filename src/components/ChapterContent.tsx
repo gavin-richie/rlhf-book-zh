@@ -1,6 +1,7 @@
 import { ChapterHeaderBadges } from "@/components/ChapterHeaderBadges";
 import { ChapterHeaderMeta } from "@/components/ChapterHeaderMeta";
 import { ChapterRunner } from "@/components/ChapterRunner";
+import { CitationTooltips } from "@/components/CitationTooltips";
 import { PageJumpButton } from "@/components/PageJumpButton";
 import { Pager } from "@/components/Pager";
 import { Toc } from "@/components/Toc";
@@ -10,6 +11,7 @@ import {
   chapterTitle,
   findChapter,
 } from "@/lib/chapters";
+import { readBibliographyEntries } from "@/lib/zh-bibliography";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionary";
 
@@ -28,6 +30,19 @@ export function ChapterContent({ slug, locale, dict, markdown }: Props) {
   const title = chapterTitle(current, locale);
   const prevTitle = prev ? chapterTitle(prev, locale) : null;
   const nextTitle = next ? chapterTitle(next, locale) : null;
+
+  // For Chinese locales, lift the bibliography block from the EN Pandoc
+  // output so the Chinese page can show identical CSL-styled entries.
+  // The content is already escaped HTML, so we pass it straight through.
+  const bibliographyHtml =
+    locale === "zh-CN" || locale === "zh-Hans"
+      ? readBibliographyEntries(slug)
+          .map(
+            (e) =>
+              `<div id="ref-${e.id}" class="csl-entry" role="listitem">${e.html}</div>`,
+          )
+          .join("")
+      : "";
 
   return (
     <>
@@ -105,7 +120,14 @@ export function ChapterContent({ slug, locale, dict, markdown }: Props) {
           __html: markdown.replaceAll("</script", "<\\/script"),
         }}
       />
-      <ChapterRunner slug={slug} locale={locale} dict={dict} markdown={markdown} />
+      <ChapterRunner
+        slug={slug}
+        locale={locale}
+        dict={dict}
+        markdown={markdown}
+        bibliographyHtml={bibliographyHtml}
+      />
+      <CitationTooltips />
       <PageJumpButton dict={dict} />
     </>
   );

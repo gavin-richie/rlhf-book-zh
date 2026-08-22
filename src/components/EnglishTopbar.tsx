@@ -1,10 +1,15 @@
 import Link from "next/link";
-import { LOCALE_LABELS, LOCALES, type Locale } from "@/i18n/config";
+import { LocaleSwitcher } from "@/components/LocaleSwitcher";
+import type { Locale } from "@/i18n/config";
+import type { Dictionary } from "@/i18n/dictionary";
 
 type Props = {
   /** Chapter title to show in the topbar (e.g. "Reasoning and Inference-Time Scaling"). */
   title: string;
   locale: Locale;
+  /** Slug of the current chapter so the locale switcher preserves it. */
+  chapterSlug?: string;
+  dict: Dictionary;
 };
 
 /**
@@ -12,8 +17,11 @@ type Props = {
  * chapter-page header shows only the book brand, the current chapter title,
  * and the language switcher — no prev/next pager (those live in the article
  * footer). The locale switcher is at the right.
+ *
+ * The switcher reuses the same `<LocaleSwitcher>` component as the Chinese
+ * topbars so chapter-page URLs always carry the current slug across locales.
  */
-export function EnglishTopbar({ title }: Props) {
+export function EnglishTopbar({ title, locale, chapterSlug, dict }: Props) {
   return (
     <header className="english-chapter-topbar">
       <Link className="english-chapter-topbar-brand" href="/en">
@@ -21,18 +29,11 @@ export function EnglishTopbar({ title }: Props) {
         <span>Reinforcement Learning from Human Feedback</span>
       </Link>
       <h1 className="english-chapter-topbar-title">{title}</h1>
-      <nav className="chapnav" aria-label="Language">
-        {LOCALES.map((l) => (
-          <a
-            key={l}
-            href={l === "en" ? "/en" : l === "zh-TW" ? "/" : `/${l}`}
-            aria-current={l === "en" ? "true" : undefined}
-            className={l === "en" ? "locale-link active" : "locale-link"}
-          >
-            {LOCALE_LABELS[l]}
-          </a>
-        ))}
-      </nav>
+      <LocaleSwitcher
+        locale={locale}
+        chapterSlug={chapterSlug ?? null}
+        dict={dict}
+      />
     </header>
   );
 }
