@@ -1,10 +1,120 @@
+/* ============================================================
+ * RLHF Book — global typography & theming
+ *
+ * Design goals:
+ *  1. Simplified Chinese first (zh-Hans / zh-CN default reading experience);
+ *     Traditional Chinese falls back gracefully via :lang(zh-Hant); English
+ *     uses Cormorant + Inter, loaded via @font-face from /fonts.
+ *  2. Consistent weight scale: body 400, UI 500, headings 600.
+ *  3. Class-based dark mode (.dark) with prefers-color-scheme fallback.
+ *  4. Reading column capped at ~40em so long CJK lines don't tire the eye.
+ * ============================================================ */
+
 @import "tailwindcss";
 
-html {
-  font-family: "Noto Sans SC", sans-serif;
+/* ============================================================
+ * 1. Webfont declarations — self-hosted (no Google Fonts)
+ *    Files live under /public/fonts/. Naming convention:
+ *      noto-serif-sc-subset-400.woff2 (Chinese subset)
+ *      inter-400.woff2 / inter-500.woff2 / inter-600.woff2
+ *      cormorant-garamond-400.woff2 / -400i.woff2 / -600.woff2 / -600i.woff2
+ *    Local @font-face blocks only declare what is actually shipped; the
+ *    build pipeline (see /public/fonts/README.md) handles subsetting.
+ * ============================================================ */
+
+/* Latin self-hosted (Inter + Cormorant Garamond). Loaded only on `/en`
+ * (see src/app/[locale]/layout.tsx) — for zh routes the file fetch is
+ * skipped so we don't pay for unused payloads. */
+
+/* Inter — sans body & UI for the English route */
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/inter-latin-400-normal.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122, U+2191,
+    U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url("/fonts/inter-latin-500-normal.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122, U+2191,
+    U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Inter";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/inter-latin-600-normal.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122, U+2191,
+    U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
 }
 
+/* Cormorant Garamond — serif headings for the English route */
+@font-face {
+  font-family: "Cormorant Garamond";
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/cormorant-garamond-latin-400-normal.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122, U+2191,
+    U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Cormorant Garamond";
+  font-style: italic;
+  font-weight: 400;
+  font-display: swap;
+  src: url("/fonts/cormorant-garamond-latin-400-italic.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122, U+2191,
+    U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Cormorant Garamond";
+  font-style: normal;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/cormorant-garamond-latin-600-normal.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122, U+2191,
+    U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+@font-face {
+  font-family: "Cormorant Garamond";
+  font-style: italic;
+  font-weight: 600;
+  font-display: swap;
+  src: url("/fonts/cormorant-garamond-latin-600-italic.woff2") format("woff2");
+  unicode-range:
+    U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC,
+    U+0304, U+0308, U+0329, U+2000-206F, U+2074, U+20AC, U+2122, U+2191,
+    U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
+}
+
+/* ============================================================
+ * 2. Design tokens — flattened CSS custom properties.
+ *    Keep light/dark variants inline so a single var(--bg) reads
+ *    correctly under either class scheme.
+ * ============================================================ */
+
 :root {
+  /* --- Surface / ink (paper-ivory light theme) --- */
   --bg: #faf9f6;
   --panel: #ffffff;
   --panel-2: #f3f1ec;
@@ -16,32 +126,91 @@ html {
   --accent-2: #b45309;
   --link: #0e7490;
   --code-bg: #f0eee9;
+  --selection-bg: rgba(15, 118, 110, 0.18);
+  --selection-fg: #23272e;
+
+  /* --- Shadow / geometry --- */
   --shadow:
     0 1px 3px rgba(30, 30, 28, 0.07), 0 8px 24px rgba(30, 30, 28, 0.06);
   --radius: 12px;
-  --serif: "Noto Serif TC", "Songti TC", "PMingLiU", Georgia, serif;
-  --sans:
-    "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", system-ui,
-    -apple-system, sans-serif;
-  --mono: "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
-}
 
-/* English pages prefer Latin-friendly fonts over the CJK-flavoured Noto TC stack.
- * Activated by the LangAttr client component which sets <html lang="en"> after
- * hydration, so titles and body copy render with Charter/Georgia/system-ui
- * rather than Noto Serif TC. */
-:lang(en) {
-  --serif: "Charter", "Iowan Old Style", "Source Serif Pro", "Georgia", "Iowan Serif",
-    Cambria, "Times New Roman", Times, serif;
+  /* --- Weight scale (semantic, single source of truth) --- */
+  --fw-regular: 400;
+  --fw-medium: 500;
+  --fw-semibold: 600;
+
+  /* --- Reading scale --- */
+  --measure-base: 17px;
+  --line-height-base: 1.85;
+  --prose-measure: 38em; /* ~646px at 17px — comfortable CJK line length */
+
+  /* --- Fonts: Simplified Chinese primary, system fallback for body,
+     serif for headings. :lang(zh-Hant) and :lang(en) override below. --- */
+  --serif:
+    "Noto Serif SC", "Source Han Serif SC", "Songti SC", "STSong",
+    "SimSun", "Iowan Old Style", Georgia, serif;
   --sans:
-    "Inter", "Söhne", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-    "Helvetica Neue", Arial, "Liberation Sans", system-ui, sans-serif;
-  --mono: "SF Mono", "JetBrains Mono", "Menlo", "Consolas", "Liberation Mono",
+    "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "MiSans",
+    "HarmonyOS Sans SC", -apple-system, BlinkMacSystemFont, "Segoe UI",
+    system-ui, sans-serif;
+  --mono:
+    "SF Mono", "JetBrains Mono", "Menlo", Consolas, "Liberation Mono",
     "Courier New", monospace;
 }
 
+/* Traditional Chinese fallback — the only difference from the SC stack is the
+ * family names themselves; sizes/weights inherit from :root. */
+:lang(zh-Hant) {
+  --serif:
+    "Noto Serif TC", "Source Han Serif TC", "Songti TC", "PMingLiU",
+    "Iowan Old Style", Georgia, serif;
+  --sans:
+    "PingFang TC", "Microsoft JhengHei", -apple-system, BlinkMacSystemFont,
+    "Segoe UI", system-ui, sans-serif;
+}
+
+/* English pages — Cormorant for headings, Inter for UI/body. */
+:lang(en) {
+  --serif:
+    "Cormorant Garamond", "Iowan Old Style", "Source Serif Pro", Georgia,
+    "Times New Roman", Times, serif;
+  --sans:
+    "Inter", "Söhne", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
+    "Helvetica Neue", Arial, "Liberation Sans", system-ui, sans-serif;
+  --mono:
+    "JetBrains Mono", "SF Mono", Menlo, Consolas, "Liberation Mono",
+    "Courier New", monospace;
+}
+
+/* ============================================================
+ * 3. Dark mode — class-based (.dark on <html>) so the user toggle
+ *    takes precedence. The prefers-color-scheme block below sets the
+ *    initial class for users without JS / first paint.
+ * ============================================================ */
+
+.dark {
+  --bg: #14161a;
+  --panel: #1c1f24;
+  --panel-2: #22262c;
+  --fg: #e6e4e0;
+  --fg-muted: #9aa1ab;
+  --border: #31353c;
+  --accent: #2dd4bf;
+  --accent-soft: rgba(45, 212, 191, 0.12);
+  --accent-2: #fbbf24;
+  --link: #67c3d8;
+  --code-bg: #23272e;
+  --selection-bg: rgba(45, 212, 191, 0.22);
+  --selection-fg: #e6e4e0;
+  --shadow:
+    0 1px 3px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.3);
+}
+
+/* No-JS fallback: mirror .dark tokens when the user prefers dark. Browsers
+ * without JS still get a usable dark experience; ThemeToggle overrides .dark
+ * when the user explicitly picks light. */
 @media (prefers-color-scheme: dark) {
-  :root {
+  :root:not(.light) {
     --bg: #14161a;
     --panel: #1c1f24;
     --panel-2: #22262c;
@@ -53,10 +222,16 @@ html {
     --accent-2: #fbbf24;
     --link: #67c3d8;
     --code-bg: #23272e;
+    --selection-bg: rgba(45, 212, 191, 0.22);
+    --selection-fg: #e6e4e0;
     --shadow:
       0 1px 3px rgba(0, 0, 0, 0.4), 0 8px 24px rgba(0, 0, 0, 0.3);
   }
 }
+
+/* ============================================================
+ * 4. Base element styles
+ * ============================================================ */
 
 * {
   box-sizing: border-box;
@@ -71,9 +246,20 @@ body {
   background: var(--bg);
   color: var(--fg);
   font-family: var(--sans);
-  font-size: 16.5px;
-  line-height: 1.9;
+  font-size: var(--measure-base);
+  line-height: var(--line-height-base);
+  font-weight: var(--fw-regular);
   -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+  transition:
+    background-color 0.2s ease,
+    color 0.2s ease;
+}
+
+::selection {
+  background: var(--selection-bg);
+  color: var(--selection-fg);
 }
 
 a {
@@ -89,8 +275,8 @@ img {
 }
 
 /* ============================================================
-   Landing page (/)
-   ============================================================ */
+ * 5. Landing page (/)
+ * ============================================================ */
 .hero {
   max-width: 1120px;
   margin: 0 auto;
@@ -98,7 +284,7 @@ img {
 }
 .hero .eyebrow {
   color: var(--accent);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   letter-spacing: 0.18em;
   font-size: 0.8rem;
 }
@@ -107,6 +293,7 @@ img {
   font-size: clamp(1.9rem, 4.5vw, 3rem);
   line-height: 1.35;
   margin: 0.5rem 0 0.8rem;
+  font-weight: var(--fw-semibold);
 }
 .hero .sub {
   color: var(--fg-muted);
@@ -130,6 +317,7 @@ img {
   font-size: 1.15rem;
   display: block;
   font-family: var(--serif);
+  font-weight: var(--fw-semibold);
 }
 .hero .meta a {
   color: var(--fg-muted);
@@ -154,6 +342,7 @@ img {
   font-size: 1.3rem;
   margin: 2.4rem 0 1rem;
   color: var(--fg);
+  font-weight: var(--fw-semibold);
 }
 .chapter-grid {
   display: grid;
@@ -183,13 +372,13 @@ a.card:hover {
   font-family: var(--serif);
   font-size: 0.78rem;
   color: var(--accent);
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
   letter-spacing: 0.08em;
 }
 .card .zh {
   font-family: var(--serif);
   font-size: 1.12rem;
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
   color: var(--fg);
   line-height: 1.5;
 }
@@ -212,7 +401,7 @@ a.card:hover {
   background: var(--accent-soft);
   border-radius: 99px;
   padding: 0.15rem 0.6rem;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .card.disabled {
   opacity: 0.55;
@@ -232,8 +421,8 @@ a.card:hover {
 }
 
 /* ============================================================
-   Chapter pages (/chapters/[slug])
-   ============================================================ */
+ * 6. Chapter pages (/chapters/[slug])
+ * ============================================================ */
 
 /* ===== Topbar ===== */
 .topbar {
@@ -248,6 +437,9 @@ a.card:hover {
   background: color-mix(in srgb, var(--bg) 88%, transparent);
   backdrop-filter: blur(10px);
   border-bottom: 1px solid var(--border);
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
 }
 .topbar-home {
   position: static;
@@ -257,7 +449,7 @@ a.card:hover {
 }
 .brand {
   font-family: var(--serif);
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
   font-size: 1.05rem;
   color: var(--fg);
   white-space: nowrap;
@@ -265,7 +457,7 @@ a.card:hover {
 .brand span {
   margin-left: 0.55rem;
   font-family: var(--sans);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
   font-size: 0.8rem;
   color: var(--fg-muted);
 }
@@ -288,7 +480,7 @@ a.card:hover {
 }
 .chapnav-current {
   color: var(--fg);
-  font-weight: 600;
+  font-weight: var(--fw-medium);
   max-width: 40vw;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -321,7 +513,7 @@ a.card:hover {
   font-size: 0.8rem;
   letter-spacing: 0.12em;
   color: var(--fg-muted);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   margin: 0 0 0.6rem;
 }
 .toc ol {
@@ -362,12 +554,28 @@ a.card:hover {
   }
 }
 
-/* ===== Prose ===== */
+/* ============================================================
+ * 7. Prose — chapter reading column
+ *
+ * Heading weights: explicit 600 (was relying on browser default 700,
+ * mixed with hand-written 600/700 elsewhere → inconsistency).
+ * Body weight: 400. Justification: keeps Chinese long-form readable.
+ * Measure: capped at --prose-measure (~38em) so CJK lines stay
+ *   around 25-35 characters — the sweet spot for sustained reading.
+ * ============================================================ */
+.prose {
+  max-width: var(--prose-measure);
+  font-feature-settings:
+    "kern" 1,
+    "liga" 1;
+}
 .prose h1 {
   font-family: var(--serif);
   font-size: 1.9rem;
   line-height: 1.4;
   margin: 0.4rem 0 1rem;
+  font-weight: var(--fw-semibold);
+  letter-spacing: -0.005em;
 }
 .prose h2 {
   font-family: var(--serif);
@@ -376,19 +584,34 @@ a.card:hover {
   margin: 2.6rem 0 0.9rem;
   padding-top: 0.4rem;
   border-top: 1px solid var(--border);
+  font-weight: var(--fw-semibold);
+  letter-spacing: -0.003em;
 }
 .prose h3 {
   font-family: var(--serif);
   font-size: 1.15rem;
   margin: 2rem 0 0.7rem;
+  font-weight: var(--fw-semibold);
 }
 .prose h4 {
+  font-family: var(--serif);
   font-size: 1rem;
   margin: 1.6rem 0 0.5rem;
+  font-weight: var(--fw-semibold);
 }
 .prose p {
   margin: 0.9rem 0;
   text-align: justify;
+  text-justify: inter-ideograph;
+  line-height: var(--line-height-base);
+  font-weight: var(--fw-regular);
+}
+/* Heading rhythm: paragraph directly under a heading has no extra top space */
+.prose h1 + p,
+.prose h2 + p,
+.prose h3 + p,
+.prose h4 + p {
+  margin-top: 0.5rem;
 }
 .prose blockquote {
   margin: 1.2rem 0;
@@ -397,17 +620,18 @@ a.card:hover {
   background: var(--accent-soft);
   border-radius: 0 8px 8px 0;
   color: var(--fg);
-  font-size: 0.92em;
+  font-size: 0.95em;
 }
 .prose blockquote p {
   margin: 0.3rem 0;
 }
 .prose code {
   font-family: var(--mono);
-  font-size: 0.84em;
+  font-size: 0.86em;
   background: var(--code-bg);
   padding: 0.12em 0.4em;
   border-radius: 5px;
+  font-weight: var(--fw-regular);
 }
 .prose pre {
   background: var(--code-bg);
@@ -415,23 +639,19 @@ a.card:hover {
   border-radius: var(--radius);
   padding: 1rem 1.2rem;
   overflow-x: auto;
-  line-height: 1.6;
+  line-height: 1.65;
 }
 .prose pre code {
   background: none;
   padding: 0;
-  font-size: 0.82rem;
+  font-size: 0.85rem;
 }
 .prose img {
   display: block;
   margin: 1.6rem auto 0.5rem;
   border-radius: 8px;
-}
-@media (prefers-color-scheme: dark) {
-  .prose img {
-    background: #f5f5f2;
-    padding: 10px;
-  }
+  background: var(--panel);
+  padding: 6px;
 }
 .prose em {
   color: var(--fg-muted);
@@ -440,6 +660,7 @@ a.card:hover {
 /* ===== Chapter header meta (search-title + meta-description) ===== */
 .chapter-header-meta {
   margin: 0 0 1.6rem;
+  max-width: var(--prose-measure);
 }
 .chapter-header-meta__title {
   font-family: var(--serif);
@@ -447,13 +668,16 @@ a.card:hover {
   line-height: 1.3;
   margin: 0 0 0.4rem;
   color: var(--fg);
+  font-weight: var(--fw-semibold);
+  letter-spacing: -0.01em;
 }
 .chapter-header-meta__desc {
   margin: 0;
   color: var(--fg-muted);
   font-size: 1.02rem;
   line-height: 1.7;
-  max-width: 56rem;
+  max-width: var(--prose-measure);
+  font-weight: var(--fw-regular);
 }
 
 /* ===== Chapter header badges (YouTube lecture + GitHub source) ===== */
@@ -504,7 +728,7 @@ a.card:hover {
 }
 .prose th {
   background: var(--panel-2);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .prose hr {
   border: none;
@@ -537,7 +761,7 @@ a.card:hover {
   font-size: 0.9rem;
 }
 .lab-banner a {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--accent);
 }
 .lab {
@@ -552,6 +776,7 @@ a.card:hover {
   font-family: var(--serif);
   font-size: 1.35rem;
   margin: 0 0 0.4rem;
+  font-weight: var(--fw-semibold);
 }
 .lab-intro {
   color: var(--fg-muted);
@@ -559,8 +784,7 @@ a.card:hover {
   margin-bottom: 1.2rem;
 }
 .lab button {
-  font:
-    600 0.85rem var(--sans);
+  font: var(--fw-semibold) 0.85rem var(--sans);
   color: #fff;
   background: var(--accent);
   border: none;
@@ -634,7 +858,7 @@ a.card:hover {
   color: var(--fg-muted);
 }
 .pager .ttl {
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--fg);
 }
 .pager .next {
@@ -662,7 +886,7 @@ a.card:hover {
   background: var(--panel);
   color: var(--fg);
   font-size: 0.8rem;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   white-space: nowrap;
 }
 .gh-star:hover {
@@ -674,7 +898,7 @@ a.card:hover {
   color: var(--accent-2);
 }
 .gh-star .gh-count {
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
   background: var(--panel-2);
   border-radius: 99px;
   padding: 0 0.5rem;
@@ -712,24 +936,13 @@ a.card:hover {
   background: var(--accent-soft);
   color: var(--accent);
   border-color: var(--accent);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 /* ============================================================================
    English home (/en) — editorial design (Swiss Modernism 2.0, book-brown palette)
    Scoped to [lang="en"] so the three Chinese homepages are untouched.
    ============================================================================ */
-:lang(en) {
-  --serif:
-    "Cormorant Garamond", "Iowan Old Style", "Source Serif Pro", Georgia,
-    "Times New Roman", Times, serif;
-  --sans:
-    "Inter", "Söhne", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-    "Helvetica Neue", Arial, "Liberation Sans", system-ui, sans-serif;
-  --mono:
-    "JetBrains Mono", "SF Mono", Menlo, Consolas, "Liberation Mono",
-    "Courier New", monospace;
-}
 
 :lang(en) .rlhf-home {
   --rlhf-bg: #fffbef;
@@ -744,9 +957,12 @@ a.card:hover {
   --rlhf-code-bg: #fef3c7;
 }
 
-/* Dark mode overrides for the EN route only — preserve amber tone. */
+/* Dark mode for the EN route — preserves amber tone. Class scheme wins; the
+ * prefers-color-scheme block covers no-JS users. */
+.dark :lang(en) .rlhf-home,
+:lang(en) .dark .rlhf-home,
 @media (prefers-color-scheme: dark) {
-  :lang(en) .rlhf-home {
+  :root:not(.light) :lang(en) .rlhf-home {
     --rlhf-bg: #1c1917;
     --rlhf-panel: #292524;
     --rlhf-fg: #fafaf9;
@@ -796,14 +1012,14 @@ a.card:hover {
   color: var(--rlhf-fg, #0f172a);
   font-family: var(--serif);
   margin-right: auto;
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
 }
 .rlhf-nav-brand:hover {
   text-decoration: none;
   color: var(--rlhf-primary, #92400e);
 }
 .rlhf-nav-brand strong {
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
   font-size: 1.25rem;
   letter-spacing: -0.01em;
 }
@@ -811,7 +1027,7 @@ a.card:hover {
   color: var(--rlhf-fg-muted, #475569);
   font-size: 0.82rem;
   font-family: var(--sans);
-  font-weight: 400;
+  font-weight: var(--fw-regular);
 }
 .rlhf-nav-list {
   list-style: none;
@@ -866,7 +1082,7 @@ a.card:hover {
 .rlhf-lang a.locale-link.active {
   background: var(--rlhf-primary, #92400e);
   color: #fff;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 
 /* ---- Hero ---- */
@@ -883,7 +1099,7 @@ a.card:hover {
   text-transform: uppercase;
   color: var(--rlhf-primary, #92400e);
   margin: 0 0 1.25rem;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .rlhf-hero-title {
   font-family: var(--serif);
@@ -891,7 +1107,7 @@ a.card:hover {
   line-height: 1.05;
   letter-spacing: -0.02em;
   margin: 0 0 1.5rem;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--rlhf-fg, #0f172a);
 }
 .rlhf-hero-subtitle {
@@ -902,7 +1118,7 @@ a.card:hover {
   max-width: 36rem;
   margin: 0 auto 2.5rem;
   font-style: italic;
-  font-weight: 400;
+  font-weight: var(--fw-regular);
 }
 .rlhf-hero-cta {
   display: inline-flex;
@@ -918,7 +1134,7 @@ a.card:hover {
   border-radius: 8px;
   font-family: var(--sans);
   font-size: 0.95rem;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   text-decoration: none;
   transition:
     background 0.18s ease,
@@ -965,7 +1181,7 @@ a.card:hover {
   font-family: var(--serif);
   font-size: clamp(1.65rem, 3.5vw, 2.1rem);
   margin: 0 0 1.2rem;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--rlhf-fg, #0f172a);
   letter-spacing: -0.01em;
 }
@@ -973,7 +1189,7 @@ a.card:hover {
   font-family: var(--serif);
   font-size: 1.15rem;
   margin: 1.5rem 0 0.6rem;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--rlhf-fg, #0f172a);
 }
 .rlhf-section a {
@@ -1072,7 +1288,7 @@ a.card:hover {
   font-family: var(--serif);
   font-size: 1.08rem;
   margin: 0;
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
   color: var(--rlhf-fg, #0f172a);
 }
 .rlhf-card p {
@@ -1113,7 +1329,7 @@ a.card:hover {
 }
 .rlhf-changelog-date {
   font-family: var(--serif);
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
   font-size: 0.92rem;
   color: var(--rlhf-primary, #92400e);
   font-variant-numeric: tabular-nums;
@@ -1129,7 +1345,7 @@ a.card:hover {
   letter-spacing: 0.12em;
   text-transform: uppercase;
   color: var(--rlhf-fg-muted, #475569) !important;
-  font-weight: 600 !important;
+  font-weight: var(--fw-semibold) !important;
   margin: 1.5rem 0 0.6rem !important;
 }
 .rlhf-bibtex {
@@ -1210,6 +1426,9 @@ a.card:hover {
   position: sticky;
   top: 0;
   z-index: 50;
+  transition:
+    background-color 0.2s ease,
+    border-color 0.2s ease;
 }
 .english-chapter-topbar-brand {
   display: inline-flex;
@@ -1225,16 +1444,17 @@ a.card:hover {
   color: var(--accent);
 }
 .english-chapter-topbar-brand strong {
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
   font-size: 1.05rem;
 }
 .english-chapter-topbar-brand span {
   color: var(--fg-muted);
   font-size: 0.78rem;
+  font-weight: var(--fw-regular);
 }
 .english-chapter-topbar-title {
   font-family: var(--serif);
-  font-weight: 700;
+  font-weight: var(--fw-semibold);
   font-size: clamp(1.1rem, 2.4vw, 1.6rem);
   margin: 0;
   flex: 1 1 auto;
@@ -1315,6 +1535,7 @@ a.card:hover {
 .prose h4 {
   font-family: var(--serif);
   scroll-margin-top: 5rem;
+  font-weight: var(--fw-semibold);
 }
 .prose h1 {
   font-size: 1.9rem;
@@ -1339,7 +1560,7 @@ a.card:hover {
 .prose p {
   margin: 0.9rem 0;
   text-align: justify;
-  line-height: 1.75;
+  line-height: var(--line-height-base);
 }
 .prose ul,
 .prose ol {
@@ -1383,21 +1604,14 @@ a.card:hover {
   padding: 0;
   font-size: inherit;
 }
-.prose pre.bash.sourceCode,
-.prose pre.python.sourceCode,
-.prose pre .at,
-.prose pre .bu,
-.prose pre .co,
-.prose pre .ex,
-.prose pre .op {
-  /* Let sourceCode tokens fall through to default monospace. */
-}
 .prose img {
   display: block;
   max-width: 100%;
   height: auto;
   margin: 1.6rem auto 0.5rem;
   border-radius: 8px;
+  background: var(--panel);
+  padding: 6px;
 }
 .prose figure {
   margin: 1.6rem 0;
@@ -1425,7 +1639,7 @@ a.card:hover {
 }
 .prose table th {
   background: var(--panel-2);
-  font-weight: 600;
+  font-weight: var(--fw-semibold);
 }
 .prose hr {
   border: none;
@@ -1504,7 +1718,7 @@ a.card:hover {
   border-radius: 8px;
   box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18);
   font-size: 0.82rem;
-  font-weight: 400;
+  font-weight: var(--fw-regular);
   line-height: 1.55;
   text-align: left;
   white-space: normal;
@@ -1564,4 +1778,69 @@ a.card:hover {
 .prose a[href^="#eq-"]:hover {
   border-bottom-style: solid;
   color: var(--accent);
+}
+
+/* ============================================================================
+   Theme toggle (icon button)
+   ============================================================================ */
+.theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 2rem;
+  height: 2rem;
+  margin-left: 0.25rem;
+  padding: 0;
+  background: transparent;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--fg-muted);
+  cursor: pointer;
+  transition:
+    color 0.15s ease,
+    border-color 0.15s ease,
+    background 0.15s ease;
+}
+.theme-toggle:hover {
+  color: var(--accent);
+  border-color: var(--accent);
+}
+.theme-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.theme-toggle svg {
+  width: 1rem;
+  height: 1rem;
+}
+.theme-toggle .theme-icon-system {
+  display: none;
+}
+.theme-toggle .theme-icon-light {
+  display: none;
+}
+.theme-toggle .theme-icon-dark {
+  display: none;
+}
+/* Default (system): show system */
+.theme-toggle[data-mode="system"] .theme-icon-system {
+  display: block;
+}
+.theme-toggle[data-mode="light"] .theme-icon-light {
+  display: block;
+}
+.theme-toggle[data-mode="dark"] .theme-icon-dark {
+  display: block;
+}
+
+/* Reduced-motion users get instant theme transitions only. */
+@media (prefers-reduced-motion: reduce) {
+  body,
+  .topbar,
+  .english-chapter-topbar,
+  .page-jump,
+  .theme-toggle,
+  .cite-tooltip {
+    transition: none !important;
+  }
 }
