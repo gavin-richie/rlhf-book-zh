@@ -1,4 +1,6 @@
 import type { Metadata } from "next";
+import { ThemeScript } from "@/components/ThemeScript";
+import { Analytics } from "@/components/Analytics";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -21,9 +23,19 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  const laId = process.env.NEXT_PUBLIC_51LA_ID;
+  const laCk = process.env.NEXT_PUBLIC_51LA_CK;
   return (
     <html lang="zh-Hant" data-scroll-behavior="smooth" suppressHydrationWarning>
-      <body>{children}</body>
+      <head>
+        {/* Sets <html class="dark|light"> before first paint so the chosen
+            theme is applied without a flash. ThemeToggle persists choices. */}
+        <ThemeScript />
+      </head>
+      <body>
+        {children}
+        <Analytics id={laId} ck={laCk} />
+      </body>
     </html>
   );
 }

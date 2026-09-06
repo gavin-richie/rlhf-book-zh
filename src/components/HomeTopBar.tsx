@@ -1,4 +1,5 @@
 import { LocaleSwitcher } from "./LocaleSwitcher";
+import { ThemeToggle } from "./ThemeToggle";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionary";
 
@@ -18,6 +19,7 @@ export function HomeTopBar({ locale, dict }: Props) {
       </span>
       <nav className="chapnav">
         <LocaleSwitcher locale={locale} chapterSlug={null} dict={dict} />
+        <ThemeToggle />
       </nav>
     </header>
   );

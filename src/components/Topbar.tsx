@@ -1,5 +1,6 @@
 import { GhStar } from "./GhStar";
 import { LocaleSwitcher } from "./LocaleSwitcher";
+import { ThemeToggle } from "./ThemeToggle";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionary";
 import Link from "next/link";
@@ -55,6 +56,7 @@ export function Topbar({ current, prev, next, locale, dict, chapterSlug }: Props
           <span aria-hidden="true" />
         )}
         <LocaleSwitcher locale={locale} chapterSlug={chapterSlug ?? null} dict={dict} />
+        <ThemeToggle />
         <GhStar />
       </nav>
     </header>

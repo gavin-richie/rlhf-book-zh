@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { LocaleSwitcher } from "@/components/LocaleSwitcher";
+import { ThemeToggle } from "@/components/ThemeToggle";
 import type { Locale } from "@/i18n/config";
 import type { Dictionary } from "@/i18n/dictionary";
 
@@ -34,6 +35,7 @@ export function EnglishTopbar({ title, locale, chapterSlug, dict }: Props) {
         chapterSlug={chapterSlug ?? null}
         dict={dict}
       />
+      <ThemeToggle />
     </header>
   );
 }
