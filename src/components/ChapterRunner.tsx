@@ -94,28 +94,107 @@ function extractFigureSpecs(md: string): { md: string; specs: FigureSpec[] } {
 }
 
 /**
- * Replace inline `@fig:slug` cross-refs with `<a href="#fig:slug">N</a>`
- * using the order of `{#fig:slug}` definitions seen so far. Run only on the
- * non-code / non-math segments so we don't break LaTeX or fenced code.
+ * Collect `$$…$$ {#eq:slug}` equation anchors so we can number `@eq:slug`
+ * cross-refs later. The `{#eq:slug}` text is stripped from the markdown so it
+ * doesn't leak as plain prose — but the equation itself is left intact so the
+ * existing mathstash / KaTeX pipeline still picks it up.
  */
-function numberFigureRefs(
-  md: string,
-  specs: FigureSpec[],
-): { md: string; figMap: Map<string, number> } {
-  const figMap = new Map<string, number>();
-  specs.forEach((s, i) => figMap.set(s.slug, i + 1));
+function extractEquationSpecs(md: string): { md: string; slugs: string[] } {
+  const slugs: string[] = [];
+  // Only strip the trailing `{#eq:slug}` (and the whitespace just before it).
+  // The `$$…$$` math block itself must remain in the markdown so mathstash
+  // and KaTeX can pick it up.
+  const re = /\s*\{#eq:([a-zA-Z0-9_-]+)\}/g;
+  const out = md.replace(re, (_m, slug: string) => {
+    slugs.push(slug);
+    return "";
+  });
+  return { md: out, slugs };
+}
+
+/**
+ * Collect Pandoc fenced-div table-wrap blocks (`::: {.table-wrap}` … `:::`)
+ * and any standalone `{#tbl:slug}` anchors. The fenced divs are stripped
+ * entirely so `:::` doesn't leak; the inner table is left for marked.
+ * Captures heading-tail `{#id}` anchors so we can re-apply them as `id=`
+ * attributes post-marked.
+ */
+function extractTableAndHeadingSpecs(md: string): {
+  md: string;
+  tblSlugs: string[];
+  headingSlugMap: Map<string, string>;
+} {
+  const tblSlugs: string[] = [];
+  const headingSlugMap = new Map<string, string>();
+
+  // 1) Strip fenced-div wrappers `::: {.table-wrap}` … `:::` (non-greedy).
+  let out = md.replace(
+    /^::: *\{[^}]*\}[\s\S]*?^:::\s*$/gm,
+    () => "",
+  );
+
+  // 2) Capture heading-tail `{#id}` (any level).
+  out = out.replace(
+    /^(#{1,6}\s+.+?)\s*\{#([a-zA-Z0-9_-]+)\}\s*$/gm,
+    (_m, heading: string, slug: string) => {
+      headingSlugMap.set(heading.trim(), slug);
+      return heading;
+    },
+  );
+
+  // 3) Capture standalone `Table: … {#tbl:slug}` lines and other `{#tbl:slug}`.
+  out = out.replace(/\{#tbl:([a-zA-Z0-9_-]+)\}/g, (_m, slug: string) => {
+    tblSlugs.push(slug);
+    return "";
+  });
+
+  return { md: out, tblSlugs, headingSlugMap };
+}
+
+/**
+ * Generic strip of orphan Pandoc/Quarto attribute braces (`{#any-key}`) left
+ * in body text after the targeted extractors above. Skips fence-protected
+ * segments (code blocks and inline code).
+ */
+function stripOrphanQuartoAnchors(md: string): string {
   const segments = md.split(/(```[\s\S]*?```|`[^`\n]*`)/g);
-  const re = /@fig:([a-zA-Z0-9_-]+)/g;
-  const out = segments
+  return segments
     .map((seg, i) => {
       if (i % 2 === 1) return seg; // code segments preserved
-      return seg.replace(re, (_m, slug: string) => {
-        const n = figMap.get(slug);
-        return n != null ? `<a href="#fig-${slug}">${n}</a>` : `@fig:${slug}`;
-      });
+      return seg.replace(/\{#[a-zA-Z0-9_-]+\}/g, "");
     })
     .join("");
-  return { md: out, figMap };
+}
+
+/**
+ * Convert `@fig:` / `@eq:` / `@tbl:` cross-refs to numbered anchor links
+ * using the per-chapter encounter order recorded by the spec extractors.
+ */
+function numberCrossRefs(
+  md: string,
+  figMap: Map<string, number>,
+  eqMap: Map<string, number>,
+  tblMap: Map<string, number>,
+): string {
+  const segments = md.split(/(```[\s\S]*?```|`[^`\n]*`)/g);
+  return segments
+    .map((seg, i) => {
+      if (i % 2 === 1) return seg;
+      return seg
+        .replace(/@fig:([a-zA-Z0-9_-]+)/g, (m, slug: string) => {
+          const n = figMap.get(slug);
+          return n != null ? `<a href="#fig-${slug}">${n}</a>` : m;
+        })
+        .replace(/@eq:([a-zA-Z0-9_-]+)/g, (m, slug: string) => {
+          const n = eqMap.get(slug);
+          return n != null ? `<a href="#eq-${slug}">${n}</a>` : m;
+        })
+        .replace(/@tbl:([a-zA-Z0-9_-]+)/g, (m, slug: string) => {
+          const n = tblMap.get(slug);
+          return n != null ? `<a href="#tbl-${slug}">${n}</a>` : m;
+        });
+    })
+    .join("");
 }
 
 /**
@@ -143,10 +222,27 @@ function renderCurrentChapter(dict: Dictionary, bibliographyHtml?: string) {
   md = md.replaceAll("../webapp/assets/", "/assets/");
   md = md.replaceAll('images/', '/assets/en-figures/');
 
-  // 3) Quarto-style figure specs: stash `{#fig:slug}` anchors so we can
+  // 3) Quarto / Pandoc attribute cleanup. Three passes in order:
+  //    a) collect `{#tbl:slug}` and strip fenced-div wrappers;
+  //    b) collect equation anchors and strip them from after `$$…$$`;
+  //    c) collect heading-tail `{#id}` and strip them; then strip orphans.
+  const { md: tableMd, tblSlugs, headingSlugMap } =
+    extractTableAndHeadingSpecs(md);
+  const { md: eqMd, slugs: eqSlugs } = extractEquationSpecs(tableMd);
+  const stripped = stripOrphanQuartoAnchors(eqMd);
+
+  // 4) Quarto-style figure specs: stash `{#fig:slug}` anchors so we can
   //    re-attach them to the rendered <img>; convert `@fig:slug` to links.
-  const { md: withoutFigs, specs } = extractFigureSpecs(md);
-  const { md: withFigLinks } = numberFigureRefs(withoutFigs, specs);
+  const { md: withoutFigs, specs } = extractFigureSpecs(stripped);
+
+  // 5) Build cross-reference maps and convert @fig/@eq/@tbl → anchor links.
+  const figMap = new Map<string, number>();
+  specs.forEach((s, i) => figMap.set(s.slug, i + 1));
+  const eqMap = new Map<string, number>();
+  eqSlugs.forEach((slug, i) => eqMap.set(slug, i + 1));
+  const tblMap = new Map<string, number>();
+  tblSlugs.forEach((slug, i) => tblMap.set(slug, i + 1));
+  md = numberCrossRefs(withoutFigs, figMap, eqMap, tblMap);
 
   // 4) Stash inline math so `marked` doesn't trip over LaTeX _ and *.
   const mathStore: string[] = [];
@@ -154,13 +250,13 @@ function renderCurrentChapter(dict: Dictionary, bibliographyHtml?: string) {
     mathStore.push(s);
     return `⦀M${mathStore.length - 1}⦀`;
   };
-  const segments = withFigLinks.split(/(```[\s\S]*?```|`[^`\n]*`)/g);
+  const segments = md.split(/(```[\s\S]*?```|`[^`\n]*`)/g);
   md = segments
-    .map((seg, i) => {
+    .map((seg: string, i: number) => {
       if (i % 2 === 1) return seg; // code segments preserved
       return seg
-        .replace(/\$\$([\s\S]+?)\$\$/g, (m) => stash(m))
-        .replace(/\$(?!\s)((?:\\.|[^$\n\\])+?)(?<!\s)\$/g, (m) => stash(m));
+        .replace(/\$\$([\s\S]+?)\$\$/g, (m: string) => stash(m))
+        .replace(/\$(?!\s)((?:\\.|[^$\n\\])+?)(?<!\s)\$/g, (m: string) => stash(m));
     })
     .join("");
 
@@ -195,7 +291,28 @@ function renderCurrentChapter(dict: Dictionary, bibliographyHtml?: string) {
     }
   });
 
-  // 6) Quarto-style citations: `[@key]` → numbered <span class="citation">.
+  // 6) Apply heading and table ids collected pre-marked.
+  if (headingSlugMap.size > 0) {
+    content.querySelectorAll<HTMLHeadingElement>("h1, h2, h3, h4, h5, h6").forEach((h) => {
+      if (h.id) return;
+      const text = (h.textContent ?? "").trim();
+      const slug = headingSlugMap.get(text);
+      if (slug) h.id = slug;
+    });
+  }
+  if (tblMap.size > 0) {
+    const tables = content.querySelectorAll<HTMLTableElement>("table");
+    tables.forEach((tbl, i) => {
+      if (tbl.id) return;
+      // Match by encounter order with the tblSlug list. There may be fewer
+      // <table>s than tblSlugs (e.g. some tbl slugs came from caption-only
+      // references with no real table), so we stop at the smaller of the two.
+      const slug = tblSlugs[i];
+      if (slug) tbl.id = `tbl-${slug}`;
+    });
+  }
+
+  // 7) Quarto-style citations: `[@key]` → numbered <span class="citation">.
   //    First pass: build the map of key → display number in encounter order.
   const citationMap = new Map<string, number>();
   const walker = document.createTreeWalker(content, NodeFilter.SHOW_TEXT);
